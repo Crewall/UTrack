@@ -188,16 +188,3 @@ test('phones split a path at the border the same way', async () => {
   assert.deepEqual(pieces[0], [9950, 5000, 9990, 5000, 10030, 5000]);
   assert.deepEqual(pieces[1].slice(-2), [70, 5000]);
 });
-
-test('steady tick clock: late arrivals do not move the time base back', async () => {
-  const { TickClock } = await import('../src/games/tangle/shared.ts');
-  const c = new TickClock(33.3);
-  let t = 1000;
-  for (let n = 1; n <= 30; n++) c.arrived(n, 1000 + n * 33.3 + 20 + (n % 3) * 4); // 20–28 ms delay
-  const base = c.timeOf(30);
-  const late = c.arrived(31, 1000 + 31 * 33.3 + 20 + 150); // one update 150 ms late
-  assert.ok(late > 140 && late < 160, `reported ${late.toFixed(0)} ms late`);
-  assert.ok(Math.abs(c.timeOf(30) - base) < 3, 'time base barely moved');
-  t = c.timeOf(31);
-  assert.ok(Math.abs(t - (1000 + 31 * 33.3 + 20)) < 3, 'tick 31 belongs where the rhythm says');
-});

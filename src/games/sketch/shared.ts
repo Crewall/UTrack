@@ -8,7 +8,10 @@ import type { SettingDef } from '../types.ts';
 /** Drawing space: 1000 × 750 (4:3), integers. */
 export const W = 1000;
 export const H = 750;
-export const COLORS = ['#111111', '#e53935', '#1e88e5', '#43a047', '#fdd835', '#8e24aa', '#ffffff'];
+export const COLORS = [
+  '#111111', '#9e9e9e', '#795548', '#e53935', '#fb8c00', '#fdd835',
+  '#43a047', '#1e88e5', '#8e24aa', '#ec407a', '#ffffff',
+];
 export const SIZES = [4, 10, 24];
 export const MAX_GUESS = 40;
 export const OVER_MS = 4000;

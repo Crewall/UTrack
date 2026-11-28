@@ -108,7 +108,36 @@ const minutes = (sec: number) => Math.floor(sec / 60);
 
 // ---- rendering -------------------------------------------------------------
 
+// ---- keep the screen on while in a game ----------------------------------------
+// Android stops the microphone (and freezes the page) when the screen locks. Browsers allow
+// a "screen wake lock" on secure pages (the HTTPS address), so the phone does not lock by itself
+// during a game. Pressing the power button still locks it.
+
+interface Sentinel {
+  released: boolean;
+  release(): Promise<void>;
+}
+let wake: Sentinel | null = null;
+let wantAwake = false;
+
+function keepAwake(on: boolean): void {
+  wantAwake = on;
+  const nav = navigator as Navigator & { wakeLock?: { request(t: 'screen'): Promise<Sentinel> } };
+  if (on && nav.wakeLock && (!wake || wake.released) && document.visibilityState === 'visible') {
+    nav.wakeLock.request('screen').then((s) => {
+      wake = s;
+      if (!wantAwake) void s.release();
+    }).catch(() => {});
+  } else if (!on && wake && !wake.released) {
+    void wake.release();
+    wake = null;
+  }
+}
+// The lock ends when the page is hidden; take it again when it comes back.
+document.addEventListener('visibilitychange', () => keepAwake(wantAwake));
+
 function render(): void {
+  keepAwake(!!session?.you && routeCode() !== null);
   const needName = !name;
   $('nameForm').hidden = !needName;
   const code = routeCode();

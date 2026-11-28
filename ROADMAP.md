@@ -103,6 +103,22 @@ Answers the question "is the network suitable?" with real numbers.
 - [ ] Balance after the first games (cooldown, meeting length, tasks per player)
 - [ ] Rename the game (new name to be chosen)
 
+### Moles: ideas under discussion (nothing built yet)
+Proposals from the brainstorm; decide after the first real game.
+- **Chat during meetings:** players are usually together at the meeting point, but a meeting chat helps when the office must stay quiet or someone is late.
+  Proposal: chat only during meetings, with names, and ghosts can't write. Votes stay as they are (one per living player, skip possible).
+- **Catching by sound:** the mole **picks the victim first**, then the mole's phone chirps. The catch counts only if *that* phone heard it (above the threshold).
+  - "Loudest wins" is not reliable: a phone in a pocket hears less than one on a table.
+  - Other phones that heard the chirp become witnesses.
+  - If the chosen phone can't listen (plain browser, mic blocked), the mole sees that right away and the game falls back to "victim confirms".
+- **Attempt cooldown:** every catch attempt, also a failed one, starts a short cooldown (proposal: 15 s; after a success the normal 45 s), so people nearby have time to react.
+- **Delayed news:** the victim learns at once (vibration, and the phone shows "out"). Everyone else gets "someone was caught" only after a set delay (proposal: 60 s, a setting), with no place or name, so the news isn't linked to who was standing nearby.
+- **Who is playing (5–10 of ~80 people, two floors):** no wristbands or other visible markers. They would mark players for colleagues who aren't playing and change the mood.
+  Proposal: an always-visible player list in the app (names; optionally a small photo, see below).
+  - Out players turn grey, but *when* is a setting: immediately / after the delay above / only at the next meeting. Immediate greying would give away too much too early.
+- **Photos:** the intranet ID photos would make the list easy to recognise. They are other people's personal data, though, so: only for players who opt in, loaded live from the local intranet page, never stored, shown only to the players of that game.
+  A simpler alternative is a selfie each player takes in the app (needs the HTTPS address for the camera). Open question: is using intranet photos acceptable in the company?
+
 ---
 
 ## Open decisions

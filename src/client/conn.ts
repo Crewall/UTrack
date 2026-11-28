@@ -48,6 +48,11 @@ export class Conn<In = unknown, Out = unknown> {
     };
   }
 
+  /** Bytes still waiting to be handed to the network (0 = everything sent off). */
+  get pending(): number {
+    return this.ws ? this.ws.bufferedAmount : 0;
+  }
+
   send(m: Out): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
   }

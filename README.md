@@ -93,6 +93,7 @@ Every game has an **Emergency** button (top right; **Esc** on a PC). One tap and
 2. When you open the app, tap **Start**: the game moves to a new tab and your original tab loads the emergency
    page in the background, already loaded when you need it.
 3. **Emergency** closes the game tab, so the emergency page is in front instantly.
+   The others in that game see a short note at the top for 3 seconds ("Anna left (emergency)").
    - Quick games (Tangle, Reflex): you leave the game.
    - Long games (Moles): you only step out. Open the game link again to continue.
 

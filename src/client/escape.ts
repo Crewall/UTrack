@@ -109,15 +109,23 @@ export const escape = {
     if (n && url) n.coverLoad(url);
   },
 
-  /** The exit button. `leave` runs first (quick games leave; long games just step out). */
-  trigger(leave: () => void): void {
-    leave();
+  /**
+   * The emergency button. `tell` sends a last message (so the others get a note); `sent` says
+   * whether it has left the page yet. The tab closes as soon as it has, at most 60 ms later.
+   */
+  trigger(tell: () => void, sent: () => boolean = () => true): void {
+    tell();
     const n = native();
     if (n) return n.coverShow();
     if (this.isChild()) {
-      window.close();
-      // If the browser refused to close the tab, fall through after a moment.
-      setTimeout(() => this.fallback(), 150);
+      const start = performance.now();
+      const close = () => {
+        if (!sent() && performance.now() - start < 60) return void setTimeout(close, 5);
+        window.close();
+        // If the browser refused to close the tab, fall through after a moment.
+        setTimeout(() => this.fallback(), 150);
+      };
+      close();
       return;
     }
     this.fallback();

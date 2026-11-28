@@ -381,6 +381,9 @@ conn.onMessage = (m) => {
     case 'notice':
       toast(m.level, m.text);
       return;
+    case 'blip':
+      blip(m.text);
+      return;
   }
   render();
 };
@@ -431,10 +434,27 @@ $('share').onclick = shareLink;
 // ---- emergency exit ------------------------------------------------------------
 
 function emergencyExit(): void {
-  escape.trigger(() => {
-    // Quick games: leave for real. Long games (e.g. Moles): just step out, come back via the link.
-    if (session?.you && !session.game.long) conn.send({ t: 'leave' });
-  });
+  // The server tells the others, then leaves the game for us (quick games) or keeps our place (long games).
+  escape.trigger(
+    () => {
+      if (session?.you) conn.send({ t: 'emergency' });
+    },
+    () => conn.pending === 0,
+  );
+}
+
+/** Short note at the top for 3 s, not covering the game. */
+let blipTimer = 0;
+function blip(text: string): void {
+  const el = $('blip');
+  el.textContent = text;
+  el.hidden = false;
+  el.classList.remove('out');
+  clearTimeout(blipTimer);
+  blipTimer = window.setTimeout(() => {
+    el.classList.add('out');
+    blipTimer = window.setTimeout(() => (el.hidden = true), 400);
+  }, 3000);
 }
 $('exitBtn').onclick = emergencyExit;
 window.addEventListener('keydown', (e) => {

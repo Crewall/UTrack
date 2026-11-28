@@ -12,16 +12,23 @@ import type { SenseCaps } from '../src/shared/sense.ts';
 
 /** Every player presses once; order of presses is the ranking. */
 const tapGame: GameServer = {
-  meta: { id: 'tap', name: 'Tap', tagline: 'test', minPlayers: 2, maxPlayers: 3 },
+  meta: {
+    id: 'tap', name: 'Tap', tagline: 'test', minPlayers: 2, maxPlayers: 3,
+    settings: [{ key: 'bonus', label: 'Bonus', type: 'number', default: 0, min: 0, max: 10 }],
+  },
   startRound(ctx) {
     const order: string[] = [];
+    const bonus = Number(ctx.settings.bonus ?? 0);
     return {
       onInput(id) {
         if (order.includes(id)) return;
         order.push(id);
         ctx.broadcast({ pressed: id });
         if (ctx.players.every((p) => order.includes(p.id) || !ctx.isConnected(p.id))) {
-          ctx.endRound({ ranking: order.map((pid, i) => ({ id: pid, points: 3 - i })) });
+          ctx.endRound({
+            ranking: order.map((pid, i) => ({ id: pid, points: 3 - i + bonus })),
+            personal: Object.fromEntries(order.map((pid, i) => [pid, `You were #${i + 1}`])),
+          });
         }
       },
       snapshot: (forPlayer) => ({ order: [...order], forPlayer }),
@@ -271,4 +278,32 @@ test('proximity chirp: who heard it, who did not, who cannot listen; tools cost 
   assert.deepEqual(e.unknown.sort(), [dan.id, eve.id].sort());
   assert.equal(e.levels[bob.id], 30);
   assert.equal(srv.usage.todaySec(key(anna)), 0, 'sound check is not play time');
+});
+
+test('the host sets settings for this game only; players see only their own personal line', async () => {
+  const anna = await client('Anna');
+  const bob = await client('Bob');
+  const code = await newSession(anna);
+  const first = await anna.session((s) => s.settings !== null);
+  assert.deepEqual(first.session.settings!.values, { bonus: 0 }, 'starts with the admin default');
+  bob.send({ t: 'join', code, as: 'player' });
+  await anna.session((s) => s.members.length === 2);
+  bob.send({ t: 'settings', values: { bonus: 9 } }); // not the host: ignored
+  anna.send({ t: 'settings', values: { bonus: 99, nonsense: 1 } }); // clamped to max 10
+  const changed = await bob.session((s) => s.settings?.values.bonus !== 0);
+  assert.deepEqual(changed.session.settings!.values, { bonus: 10 });
+  anna.send({ t: 'start' });
+  await anna.session((s) => s.phase === 'playing');
+  anna.send({ t: 'settings', values: { bonus: 1 } }); // not during a round: ignored
+  anna.send({ t: 'input', data: 1 });
+  bob.send({ t: 'input', data: 1 });
+  const a = await anna.session((s) => s.phase === 'results');
+  const b = await bob.session((s) => s.phase === 'results');
+  assert.deepEqual(a.session.result!.ranking.map((r) => r.points), [13, 12], 'round used bonus 10');
+  assert.equal(a.session.result!.mine, 'You were #1');
+  assert.equal(b.session.result!.mine, 'You were #2');
+  // another new game starts again from the admin default
+  const other = await newSession(bob);
+  const fresh = await bob.session((s) => s.code === other);
+  assert.equal(fresh.session.settings!.values.bonus, 0);
 });

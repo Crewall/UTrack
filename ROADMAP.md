@@ -43,7 +43,11 @@ Answers the question "is the network suitable?" with real numbers.
 - [x] Minigame plugin API (`GameServer` / `GameContext` on the server, `ViewFactory` in the browser)
 - [x] Sample game **Reflex** (latency-fair: reaction time measured on the phone); admin settings for flashes, points, penalty, timings
 - [x] A crashing game only cancels its round, never the server
-- [x] Admin page (`/admin`, key-protected from other devices): open games, rules, anonymous usage
+- [x] Admin page (`/admin`, key-protected from other devices): phone address to copy, open games, rules, anonymous usage
+- [x] Game settings per game: admin sets defaults, the creator changes them in the waiting room (between rounds)
+- [x] Emergency exit in every game: preloaded emergency page (browser: original tab; app: hidden view), instant switch;
+      quick games are left, long games only stepped out of
+- [x] Personal result lines (only the player sees them), e.g. Reflex: own times per flash; everyone sees all averages
 
 ## Phase 2 — Rules & time tracking (privacy first)  ✅ *built, needs RL testing*
 - [x] Admin-defined rules: daily cap (default 15 min, soft), game-time windows + weekdays (default off), off/soft/hard each

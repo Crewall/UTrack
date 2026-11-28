@@ -98,6 +98,18 @@ final class Bridge {
         main.post(() -> act.setNfcReader(on));
     }
 
+    /** Preload the emergency page in the hidden view. */
+    @JavascriptInterface
+    public void coverLoad(String url) {
+        main.post(() -> act.coverLoad(url));
+    }
+
+    /** Emergency exit: show the preloaded page at once (back gesture returns to the game). */
+    @JavascriptInterface
+    public void coverShow() {
+        main.post(act::coverShow);
+    }
+
     @JavascriptInterface
     public void vibrate(int ms) {
         Vibrator v = (Vibrator) act.getSystemService(Context.VIBRATOR_SERVICE);

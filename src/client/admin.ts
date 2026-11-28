@@ -1,9 +1,9 @@
 // Admin page: play-time rules, running games, anonymous usage totals.
 
-import type { SettingDef, SettingValues } from '../games/types.ts';
 import { PLAY_VERSION, type AdminView, type PlayC2S, type PlayS2C } from '../shared/play.ts';
 import type { Mode, Rules } from '../shared/rules.ts';
 import { Conn } from './conn.ts';
+import { readSettings, settingFields } from './settingsForm.ts';
 import { esc } from './spark.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -92,21 +92,6 @@ $<HTMLFormElement>('rules').addEventListener('submit', (e) => {
 
 // ---- game settings -------------------------------------------------------------
 
-function field(d: SettingDef, value: SettingValues[string]): string {
-  const id = `gs-${d.key}`;
-  const help = d.help ? `<span class="muted small">${esc(d.help)}</span>` : '';
-  switch (d.type) {
-    case 'number':
-      return `<label>${esc(d.label)} <input type="number" data-key="${d.key}" value="${Number(value)}" step="${d.step ?? 1}" ${d.min !== undefined ? `min="${d.min}"` : ''} ${d.max !== undefined ? `max="${d.max}"` : ''}></label>${help}`;
-    case 'bool':
-      return `<label><input type="checkbox" data-key="${d.key}" ${value ? 'checked' : ''}> ${esc(d.label)}</label>${help}`;
-    case 'text':
-      return `<label>${esc(d.label)} <input type="text" data-key="${d.key}" value="${esc(String(value))}"></label>${help}`;
-    case 'list':
-      return `<label for="${id}">${esc(d.label)}</label><textarea id="${id}" data-key="${d.key}" rows="${Math.min(12, Math.max(4, (value as string[]).length + 1))}">${esc((value as string[]).join('\n'))}</textarea>${help}`;
-  }
-}
-
 function renderGames(games: AdminView['games']): void {
   $('gamesSection').hidden = games.length === 0;
   const host = $('gameSettings');
@@ -119,7 +104,7 @@ function renderGames(games: AdminView['games']): void {
       host.appendChild(form);
     } else if (dirtyGames.has(g.id)) continue;
     const print = g.printable ? `<a href="/print/${g.id}${key ? `?key=${encodeURIComponent(key)}` : ''}" target="_blank">Print cards →</a>` : '';
-    form.innerHTML = `<fieldset><legend>${esc(g.name)}</legend>${g.settings.map((d) => field(d, g.values[d.key])).join('')}
+    form.innerHTML = `<fieldset><legend>${esc(g.name)}</legend>${settingFields(g.settings, g.values, `gs-${g.id}`)}
       <div class="row"><button type="submit" class="primary">Save ${esc(g.name)} settings</button>${print}</div></fieldset>`;
   }
 }
@@ -131,20 +116,30 @@ $('gameSettings').addEventListener('input', (e) => {
 $('gameSettings').addEventListener('submit', (e) => {
   e.preventDefault();
   const form = e.target as HTMLFormElement;
-  const values: Record<string, unknown> = {};
-  form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-key]').forEach((el) => {
-    const k = el.dataset.key!;
-    if (el instanceof HTMLInputElement && el.type === 'checkbox') values[k] = el.checked;
-    else if (el instanceof HTMLInputElement && el.type === 'number') values[k] = Number(el.value);
-    else values[k] = el.value;
-  });
+  const values = readSettings(form);
   lastSavedGame = form.dataset.game ?? null;
   conn.send({ t: 'setGameSettings', game: form.dataset.game ?? '', values });
 });
 
 // ---- state -------------------------------------------------------------------
 
+$('copyUrl').onclick = async () => {
+  const text = $('phoneUrl').textContent ?? '';
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    // clipboard API only on HTTPS / localhost: fall back to selecting the text
+    getSelection()?.selectAllChildren($('phoneUrl'));
+  }
+  $('copyUrl').textContent = ok ? 'Copied' : 'Press Ctrl+C';
+  setTimeout(() => ($('copyUrl').textContent = 'Copy'), 1500);
+};
+
 function render(s: AdminView): void {
+  $('phoneUrl').textContent = s.urls.phones;
+  $('otherUrls').textContent = s.urls.other.length ? `Other addresses of this PC: ${s.urls.other.join('  ')}` : '';
   if (!loaded || !formDirty) fillForm(s.rules);
   loaded = true;
   renderGames(s.games);

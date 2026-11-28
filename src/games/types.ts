@@ -15,6 +15,8 @@ export interface GameMeta {
   maxPlayers: number;
   /** A utility rather than a game (e.g. sound check): play time is not counted. */
   tool?: boolean;
+  /** A long game (minutes): the emergency exit only steps out, you can come back. Quick games are left. */
+  long?: boolean;
   /** Admin-editable settings. */
   settings?: SettingDef[];
 }
@@ -59,6 +61,8 @@ export interface RoundResult {
   /** Best first. */
   ranking: RankEntry[];
   summary?: string;
+  /** A line shown only to that player on the results screen (e.g. their own times). */
+  personal?: Record<string, string>;
 }
 
 // ---- server side -----------------------------------------------------------

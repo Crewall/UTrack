@@ -14,6 +14,8 @@
   <button type="submit" class="primary">Open</button>
 </form>
 <main id="main" hidden>
+  <div class="joinrow"><span class="label">Phones open</span> <code id="phoneUrl">…</code> <button id="copyUrl" type="button">Copy</button></div>
+  <div id="otherUrls" class="muted small"></div>
   <section>
     <h2>Now</h2>
     <p id="online" class="muted"></p>
@@ -57,7 +59,8 @@
   </section>
 
   <section id="gamesSection" hidden>
-    <h2>Game settings</h2>
+    <h2>Default game settings</h2>
+    <p class="muted small">New games start with these. Whoever creates a game can change them for that game.</p>
     <div id="gameSettings"></div>
   </section>
 

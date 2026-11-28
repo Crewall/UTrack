@@ -7,6 +7,7 @@ import type { GameContext, GameRound, GameServer, PlayerInfo, RoundResult, Setti
 import type { LobbyEntry, MemberView, NoticeLevel, Phase, ResultView, Role, SessionView } from '../../shared/play.ts';
 import type { UsageStatus } from '../../shared/rules.ts';
 import { NO_CAPS, type ChirpResult } from '../../shared/sense.ts';
+import { cleanValue } from './gameSettings.ts';
 import type { User } from './user.ts';
 
 export interface SessionHost {
@@ -54,15 +55,31 @@ export class Session {
   private round: GameRound | null = null;
   private roundPlayers: PlayerInfo[] = [];
   private result: ResultView | null = null;
+  private personal: Record<string, string> = {};
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private readonly intervals = new Set<ReturnType<typeof setInterval>>();
   private outbox: { to: string | null; data: unknown }[] | null = null;
   private closed = false;
 
+  /** Settings of this game: start as the admin defaults, the host can change them between rounds. */
+  private settings: SettingValues;
+
   constructor(code: string, game: GameServer, host: SessionHost) {
     this.code = code;
     this.game = game;
     this.host = host;
+    this.settings = host.settings(game);
+  }
+
+  /** Host changes game settings (not during a round). Unknown keys are ignored, values are checked. */
+  setSettings(user: User, raw: unknown): void {
+    if (user.id !== this.hostId || this.phase === 'playing' || !raw || typeof raw !== 'object') return;
+    const r = raw as Record<string, unknown>;
+    const next = { ...this.settings };
+    for (const d of this.game.meta.settings ?? []) if (d.key in r) next[d.key] = cleanValue(d, r[d.key]);
+    this.settings = next;
+    this.touch();
+    this.broadcastState();
   }
 
   // ---- membership ----------------------------------------------------------
@@ -269,7 +286,7 @@ export class Session {
       },
       now: () => performance.now(),
       random: () => Math.random(),
-      settings: this.host.settings(this.game),
+      settings: { ...this.settings },
       stableCode: (label) => this.host.stableCode(this.game, label),
       endRound: (r) => {
         if (current()) this.finishRound(r);
@@ -314,6 +331,7 @@ export class Session {
       ranking.push({ id: e.id, name: m?.user.name ?? names.get(e.id)!, points, total: m?.total ?? points, note: e.note });
     }
     this.result = { roundNo: this.roundNo, ranking, summary: r.summary };
+    this.personal = r.personal && typeof r.personal === 'object' ? { ...r.personal } : {};
     this.phase = 'results';
     // Limits apply between rounds, never in the middle of one.
     for (const p of this.roundPlayers) {
@@ -453,7 +471,8 @@ export class Session {
       roundNo: this.roundNo,
       you: me ? { role: me.role, waitingForRound: me.wantsPlay } : null,
       members,
-      result: this.result,
+      result: this.result ? { ...this.result, mine: this.personal[user.id] } : null,
+      settings: this.game.meta.settings?.length ? { defs: this.game.meta.settings, values: { ...this.settings } } : null,
     };
     if (this.phase === 'playing' && this.round) {
       try {

@@ -10,6 +10,13 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
+    <!-- Emergency page: preloaded while hidden, shown instantly by the Exit button. -->
+    <WebView
+        android:id="@+id/cover"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
     <LinearLayout
         android:id="@+id/setup"
         android:layout_width="match_parent"

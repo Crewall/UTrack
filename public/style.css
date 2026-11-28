@@ -314,3 +314,37 @@ button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
 .tg-net { position: absolute; top: 4px; left: 0; right: 0; text-align: center; font-size: 12px; color: #9aa0a6; pointer-events: none; font-variant-numeric: tabular-nums; }
 .awake { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 320px; text-align: center; }
 .awake span { font-size: 16px; }
+.settingsbox { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+.settingsbox summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.settingsbox .rules { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.settingsbox label { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.settingsbox input[type="number"] { width: 5.5em; }
+.settingsbox textarea { width: 100%; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+p.mine { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+
+/* ---- emergency exit ---- */
+button.exit { border-color: var(--bad); color: var(--bad); font-weight: 600; padding: 6px 14px; }
+.gate {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+  text-align: center;
+}
+.gate p { max-width: 340px; }
+.gate .big { min-width: 220px; }
+/* Shown when no preloaded tab is available: a plain blank document look. */
+.decoy { position: fixed; inset: 0; z-index: 1000; background: #fff; }
+.decoy-doc {
+  max-width: 640px;
+  margin: 48px auto;
+  height: 70vh;
+  background: repeating-linear-gradient(#fff 0 22px, #e8eaed 22px 30px);
+  opacity: .8;
+}

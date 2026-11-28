@@ -49,6 +49,8 @@ class ReflexRound implements GameRound {
   private readonly totals: Record<string, number> = {};
   private readonly msSum: Record<string, number> = {};
   private readonly msCount: Record<string, number> = {};
+  /** Every flash per player: ms, 'early' or null (no tap). */
+  private readonly history: Record<string, (number | 'early' | null)[]> = {};
   private taps = new Map<string, { ms: number | null; early: boolean }>();
   private last: FlashTimes[] | null = null;
   private closed = false;
@@ -120,6 +122,7 @@ class ReflexRound implements GameRound {
       const place = valid.findIndex(([id]) => id === p.id);
       const points = t?.early ? -this.cfg.penalty : place >= 0 ? (this.cfg.placePoints[place] ?? 0) : 0;
       this.totals[p.id] += points;
+      (this.history[p.id] ??= []).push(t?.early ? 'early' : t && t.ms !== null ? t.ms : null);
       if (place >= 0) {
         this.msSum[p.id] += t!.ms!;
         this.msCount[p.id]++;
@@ -143,7 +146,12 @@ class ReflexRound implements GameRound {
       }))
       .sort((a, b) => b.points - a.points || avg(a.id) - avg(b.id));
     const best = Math.min(...this.ctx.players.map((p) => avg(p.id)));
-    this.ctx.endRound({ ranking, summary: Number.isFinite(best) ? `Best average: ${Math.round(best)} ms` : undefined });
+    const personal: Record<string, string> = {};
+    for (const p of this.ctx.players) {
+      const times = (this.history[p.id] ?? []).map((t) => (t === 'early' ? 'false start' : t === null ? '–' : `${t} ms`));
+      personal[p.id] = `Your times: ${times.join(' · ') || '–'}`;
+    }
+    this.ctx.endRound({ ranking, personal, summary: Number.isFinite(best) ? `Best average: ${Math.round(best)} ms` : undefined });
   }
 
   snapshot(): ReflexSnapshot {

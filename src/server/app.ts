@@ -13,6 +13,7 @@ import type { RunResult } from '../shared/report.ts';
 import { toCsv } from '../shared/report.ts';
 import { GAMES } from '../games/registry.ts';
 import type { GameServer, Printable } from '../games/types.ts';
+import { DISCOVERY_PORT, startDiscovery } from './discovery.ts';
 import { Hub } from './hub.ts';
 import { lanAddresses } from './network.ts';
 import { GameSettingsStore } from './play/gameSettings.ts';
@@ -32,6 +33,8 @@ export interface ServerOptions {
   now?: () => Date;
   /** Override the game list (tests). */
   games?: GameServer[];
+  /** UDP port for app auto-discovery; null disables it (tests). */
+  discoveryPort?: number | null;
 }
 
 export interface RunningServer {
@@ -145,6 +148,27 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       res.end(bundle);
       return;
     }
+    // Android app for phones: put utrack.apk + version.json (from the build) into the apk folder.
+    const appFile = /^\/app\/(utrack\.apk|version\.json)$/.exec(url.pathname);
+    if (appFile) {
+      const file = path.join(ROOT, 'apk', appFile[1]);
+      fs.stat(file, (err, st) => {
+        if (err || !st.isFile()) {
+          res.writeHead(404, headers);
+          res.end();
+          return;
+        }
+        const apk = appFile[1].endsWith('.apk');
+        res.writeHead(200, {
+          ...headers,
+          'Content-Type': apk ? 'application/vnd.android.package-archive' : 'application/json',
+          'Content-Length': st.size,
+          ...(apk ? { 'Content-Disposition': 'attachment; filename="utrack.apk"' } : {}),
+        });
+        fs.createReadStream(file).pipe(res);
+      });
+      return;
+    }
     const page = pageFor(url.pathname);
     if (!page) {
       res.writeHead(url.pathname === '/favicon.ico' ? 204 : 404, headers);
@@ -220,6 +244,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const play = new PlayHub({ adminKey, rules, usage, gameSettings, games: opts.games ?? GAMES, baseUrl: joinUrls[0], now: opts.now });
   play.attach(playWss);
   playRef = play;
+  const discoveryPort = opts.discoveryPort === undefined ? DISCOVERY_PORT : opts.discoveryPort;
+  const stopDiscovery = discoveryPort === null ? () => {} : startDiscovery(discoveryPort, port, (m) => console.warn(m));
 
   return {
     port,
@@ -234,6 +260,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       new Promise<void>((resolve) => {
         hub.close();
         play.close();
+        stopDiscovery();
         usage.close();
         for (const c of [...wss.clients, ...playWss.clients]) c.terminate();
         wss.close();

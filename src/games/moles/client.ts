@@ -69,8 +69,9 @@ export const molesView: ViewFactory = (ctx, raw) => {
     const crewAlive = v.players.filter((p) => p.alive && p.id !== ctx.me && !me.fellowMoles.includes(p.id));
     let out = '<div class="actions">';
     if (me.role === 'mole') {
-      out += me.cooldownLeftMs > 0
-        ? `<button type="button" disabled>Catch in <span data-clock="cool">${mmss(me.cooldownLeftMs - (performance.now() - at))}</span></button>`
+      const cool = me.cooldownLeftMs - (performance.now() - at);
+      out += cool > 0
+        ? `<button type="button" disabled>Catch in <span data-clock="cool">${mmss(cool)}</span></button>`
         : `<button type="button" class="danger" data-act="catch">Caught someone</button>`;
     }
     out += '<button type="button" data-act="report">Report / meeting</button></div>';
@@ -114,7 +115,15 @@ export const molesView: ViewFactory = (ctx, raw) => {
       <p>${esc(v.summary ?? '')}</p></div><ul class="members">${roles}</ul>`;
   }
 
+  let readerOn = false;
+  function setReader(on: boolean): void {
+    if (on === readerOn || !ctx.sense.caps.nfc) return;
+    readerOn = on;
+    ctx.sense.nfcReader(on);
+  }
+
   function render(): void {
+    setReader(catching && v.stage === 'play' && !!v.me?.alive);
     const me = v.me;
     let html = '';
     if (v.stage === 'over') html = overBlock();
@@ -202,6 +211,7 @@ export const molesView: ViewFactory = (ctx, raw) => {
         v = m.v;
         at = performance.now();
         if (v.stage !== 'play') catching = reporting = false;
+        if (v.me && v.me.cooldownLeftMs > 0) catching = false; // caught someone: close the picker (and NFC reader)
         if (v.stage === 'meeting' && m.v.meeting) roleShown = false;
         render();
         if (typing?.spot) {
@@ -219,6 +229,7 @@ export const molesView: ViewFactory = (ctx, raw) => {
       clearInterval(clock);
       clearTimeout(flashTimer);
       clearTimeout(roleTimer);
+      setReader(false);
       el.remove();
     },
   };

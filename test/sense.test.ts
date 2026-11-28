@@ -50,3 +50,25 @@ test('speech-like low tones do not trigger it', () => {
   for (let i = 0; i < RATE; i++) voice[i] = 0.5 * Math.sin((2 * Math.PI * 220 * i) / RATE) + 0.3 * Math.sin((2 * Math.PI * 1800 * i) / RATE);
   assert.equal(detect(voice, 18500).heard, false);
 });
+
+test('app discovery answers with the address on the asking network', async () => {
+  const { bestAddressFor, startDiscovery } = await import('../src/server/discovery.ts');
+  assert.equal(bestAddressFor('192.168.1.40', ['10.0.0.5', '192.168.1.20', '172.20.0.1']), '192.168.1.20');
+  const dgram = await import('node:dgram');
+  const stop = startDiscovery(48766, 8765, () => {});
+  try {
+    const reply = await new Promise<string>((resolve, reject) => {
+      const s = dgram.createSocket('udp4');
+      const t = setTimeout(() => (s.close(), reject(new Error('no reply'))), 2000);
+      s.on('message', (m) => {
+        clearTimeout(t);
+        s.close();
+        resolve(m.toString());
+      });
+      s.send('UTRACK?', 48766, '127.0.0.1');
+    });
+    assert.match(reply, /^UTRACK http:\/\/[\d.]+:8765$/);
+  } finally {
+    stop();
+  }
+});

@@ -2,3 +2,6 @@ node_modules/
 results/
 data/
 *.log
+apk/*
+!apk/README.txt
+android/local.properties

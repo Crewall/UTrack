@@ -236,7 +236,7 @@ function syncView(): void {
         me: inRound.some((m) => m.id === myId) ? myId : null,
         players: inRound.map((m) => ({ id: m.id, name: m.name })),
         send: (data) => conn.send({ t: 'input', data }),
-        sense: { caps: sense.caps, arm: () => sense.arm() },
+        sense: { caps: sense.caps, arm: () => sense.arm(), nfcReader: (on) => sense.nfcReader(on) },
       },
       s.snapshot,
     ),
@@ -361,12 +361,27 @@ sense.onNfc((token) => conn.send({ t: 'nfc', token }));
 // Browsers start audio only after a tap; any tap in the app unlocks it for chirps.
 document.addEventListener('pointerdown', () => sense.unlockAudio(), { once: true });
 
+/** Offer the Android app (better sensors) when the office PC has one and we are in a browser. */
+function offerApp(): void {
+  if (sense.caps.native) return;
+  fetch('/app/version.json')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((v: { versionName?: string } | null) => {
+      if (!v) return;
+      const el = $('appLink');
+      el.innerHTML = `<a href="/app/utrack.apk">Get the Android app</a> (v${esc(v.versionName ?? '?')}): adds sound and NFC for some games.`;
+      el.hidden = false;
+    })
+    .catch(() => {});
+}
+
 let started = false;
 function start(): void {
   render();
   if (started || !name) return;
   started = true;
   conn.connect();
+  offerApp();
 }
 
 start();

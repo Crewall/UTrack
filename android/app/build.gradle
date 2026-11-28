@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.application'
+}
+
+// CI sets these; local builds get version 1.
+def versionCodeEnv = (System.getenv('UTRACK_VERSION_CODE') ?: '1') as int
+def versionNameEnv = System.getenv('UTRACK_VERSION_NAME') ?: "0.4.${versionCodeEnv}"
+// The same key must sign every build, or phones refuse the update.
+// The committed key is fine for an office-internal app; override with secrets if you like.
+def officeKeyPass = System.getenv('UTRACK_KEYSTORE_PASSWORD') ?: 'utrack-local'
+def officeKeyFile = System.getenv('UTRACK_KEYSTORE_FILE') ?: '../utrack.keystore'
+
+android {
+    namespace 'app.utrack.minigames'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'app.utrack.minigames'
+        minSdk 24
+        targetSdk 36
+        versionCode versionCodeEnv
+        versionName versionNameEnv
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        office {
+            storeFile file(officeKeyFile)
+            storePassword officeKeyPass
+            keyAlias 'utrack'
+            keyPassword officeKeyPass
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.office
+        }
+        debug {
+            signingConfig signingConfigs.office
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}

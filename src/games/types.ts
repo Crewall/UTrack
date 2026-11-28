@@ -126,7 +126,12 @@ export interface ViewContext {
   players: readonly PlayerInfo[];
   send(data: unknown): void;
   /** This device's sensing abilities; arm() asks for microphone permission (call from a tap). */
-  sense: { caps: SenseCaps; arm(): Promise<boolean> };
+  sense: {
+    caps: SenseCaps;
+    arm(): Promise<boolean>;
+    /** NFC: while on, tapping another phone reads it (Android app with NFC only). */
+    nfcReader(on: boolean): void;
+  };
 }
 
 export interface GameView {

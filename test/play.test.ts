@@ -113,7 +113,7 @@ async function client(name: string, caps?: SenseCaps): Promise<Client> {
 const key = (c: Client) => srv.usage.userKey(c.id);
 
 before(async () => {
-  srv = await startServer({ port: 0, resultsDir: null, dataDir: null, games: [tapGame, crashGame, soundcheck] });
+  srv = await startServer({ port: 0, resultsDir: null, dataDir: null, discoveryPort: null, games: [tapGame, crashGame, soundcheck] });
 });
 beforeEach(async () => {
   srv.rules.set({ ...DEFAULT_RULES, windowMode: 'off', limitMode: 'soft' });

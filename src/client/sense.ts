@@ -12,6 +12,7 @@ interface NativeBridge {
   listen(cbId: string, freq: number, ms: number): void;
   emit(freq: number, ms: number): void;
   setNfcToken(token: string): void;
+  nfcReader(on: boolean): void;
   vibrate(ms: number): void;
   appVersion(): string;
 }
@@ -153,6 +154,10 @@ export const sense = {
 
   setNfcToken(token: string): void {
     native?.setNfcToken(token);
+  },
+
+  nfcReader(on: boolean): void {
+    native?.nfcReader(on);
   },
 
   onNfc(fn: (token: string) => void): void {

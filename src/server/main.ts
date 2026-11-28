@@ -27,17 +27,20 @@ function openBrowser(url: string): void {
 
 try {
   const s = await startServer({ port, resultsDir, dataDir: path.join(ROOT, 'data') });
-  const dash = `http://localhost:${s.port}/dash`;
+  const admin = `http://localhost:${s.port}/admin`;
+  const lan = s.joinUrls[0];
   const line = '-'.repeat(64);
-  console.log(`\n${line}\n  Network test kit is running\n${line}`);
-  console.log(`  Share this link with the phones (same Wi-Fi):\n\n      ${s.joinUrls[0]}\n`);
+  console.log(`\n${line}\n  Minigames server is running\n${line}`);
+  console.log(`  Phones open (same Wi-Fi):\n\n      ${lan}\n`);
   for (const u of s.joinUrls.slice(1)) console.log(`      or ${u}`);
-  console.log(`  Dashboard on this PC:      ${dash}`);
-  console.log(`  Dashboard on other device: ${s.joinUrls[0]}/dash?key=${s.adminKey}`);
+  console.log(`  Admin page on this PC:     ${admin}`);
+  console.log(`  Admin page elsewhere:      ${lan}/admin?key=${s.adminKey}`);
+  console.log(`  Network test (phones):     ${lan}/net`);
+  console.log(`  Network test dashboard:    http://localhost:${s.port}/dash`);
   if (s.otherUrls.length) console.log(`\n  Other addresses (probably virtual/VPN adapters): ${s.otherUrls.join('  ')}`);
-  console.log(`\n  Results are saved to: ${resultsDir}`);
+  console.log(`\n  Network test results: ${resultsDir}`);
   console.log(`  Stop the server with Ctrl+C.\n${line}\n`);
-  if (process.argv.includes('--open')) openBrowser(dash);
+  if (process.argv.includes('--open')) openBrowser(admin);
 
   const shutdown = () => {
     console.log('Stopping...');

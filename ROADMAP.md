@@ -31,20 +31,25 @@ Answers the question "is the network suitable?" with real numbers.
 - [x] Windows: start.bat, firewall-allow.bat, test checklist in the README
 - [ ] **Run the test in the office** → decide on tick rate and smoothing for Phase 3
 
-## Phase 1 — Core frame
-- [ ] Identity: nickname + device token (no passwords) — *basics exist in Phase 0*
-- [ ] Game sessions by link: whoever starts a game gets a link to paste into the chat; no lobby screen
-- [ ] Reconnect handling (Wi-Fi drops, screen lock) — rejoin the running game seamlessly
-- [ ] Spectator mode (PC browser = shared screen)
-- [ ] Minigame plugin API (`onJoin / onInput / tick / render`) — new games plug in
-- [ ] Admin panel (local, password-protected)
+## Phase 1 — Core frame  ✅ *built, needs RL testing*
+- [x] Identity: nickname + random device token (no passwords, no accounts)
+- [x] Game sessions by link (`/g/K7MQ`): create → share link in chat → others Join / Watch; no lobby screen
+- [x] Small "open games" list on the start page, for anyone who missed the link
+- [x] Host starts rounds (Again / End game); scores add up across rounds; host passes on if the host leaves
+- [x] Reconnect handling: page reconnects by itself and returns into the running round (state snapshot)
+- [x] Spectator mode: any browser (PC / TV) can watch; late joiners watch until the next round
+- [x] Minigame plugin API (`GameServer` / `GameContext` on the server, `ViewFactory` in the browser)
+- [x] Sample game **Reflex** (latency-fair: reaction time measured on the phone)
+- [x] A crashing game only cancels its round, never the server
+- [x] Admin page (`/admin`, key-protected from other devices): open games, rules, anonymous usage
 
-## Phase 2 — Rules & time tracking (privacy first)
-- [ ] Admin-defined rules: daily cap, allowed time windows, soft (warning) / hard (blocked) mode
-- [ ] A round in progress is never cut off
-- [ ] Data minimisation: keep only per-user daily totals, no session timelines
-- [ ] Encrypted at rest, automatic deletion (e.g. rolling 7 days, configurable)
-- [ ] No per-person history view for anyone — only the limits are enforced
+## Phase 2 — Rules & time tracking (privacy first)  ✅ *built, needs RL testing*
+- [x] Admin-defined rules: daily cap (default 15 min, soft), game-time windows + weekdays (default off), off/soft/hard each
+- [x] Warnings before the cap; a round in progress is never cut off (limits apply at join / start / next round)
+- [x] Data minimisation: only seconds played per day per pseudonymous key; no names, times, results
+- [x] Encrypted at rest (AES-256-GCM), automatic deletion after the retention period (default 7 days, 1–30)
+- [x] No per-person view for anyone: the admin sees daily aggregates only, players see their own usage
+- [ ] Tune the defaults after RL testing (cap, windows, warnings)
 
 ## Phase 3 — First game: curve battle
 - [ ] Our own take on the "curvy snake with gaps" genre (own name and look)
@@ -73,4 +78,5 @@ Answers the question "is the network suitable?" with real numbers.
 | Same network for phones + PC | assumed yes, until the test proves otherwise | Phase 0 test |
 | PC operating system | **Windows** (decided) | ✅ |
 | Lobby | **none**, game = shared link (decided) | ✅ |
+| Default play-time rules | 15 min/day soft, game-time windows off (assumed) | after RL testing |
 | HTTPS (needed later for the mic, wake lock) | APK shell (preferred, avoids it) / self-signed certificate | Phase 4 |

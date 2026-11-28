@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Minigames</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="app">
+<form id="nameForm" class="join" hidden>
+  <input id="nameInput" maxlength="24" placeholder="Your name" autocomplete="nickname" required>
+  <button type="submit" class="primary">Go</button>
+</form>
+
+<main id="home" class="page" hidden>
+  <header class="bar">
+    <button id="me" class="plain" type="button" title="Tap to rename"></button>
+    <span class="spacer"></span>
+    <span id="usage" class="muted small"></span>
+  </header>
+  <div id="limit" class="note" hidden></div>
+  <h2>Start a game</h2>
+  <div id="games" class="list"></div>
+  <h2 id="openTitle" hidden>Open games</h2>
+  <div id="open" class="list"></div>
+</main>
+
+<main id="session" class="page" hidden>
+  <header class="bar">
+    <button id="back" class="plain" type="button" aria-label="Leave">←</button>
+    <b id="title"></b>
+    <span class="spacer"></span>
+    <span id="ping" class="muted small"></span>
+    <button id="share" type="button">Share link</button>
+  </header>
+  <div id="pre" hidden>
+    <p id="preText" class="muted"></p>
+    <ul id="preList" class="members"></ul>
+    <div class="actions">
+      <button id="joinBtn" type="button" class="primary big">Join game</button>
+      <button id="watchBtn" type="button">Watch</button>
+    </div>
+  </div>
+  <div id="room" hidden>
+    <div id="result"></div>
+    <div id="shareBox" class="sharebox">
+      <span class="muted small">Send this link to the others</span>
+      <code id="link"></code>
+    </div>
+    <ul id="members" class="members"></ul>
+    <p id="roomText" class="muted"></p>
+    <div class="actions">
+      <button id="startBtn" type="button" class="primary big" hidden>Start</button>
+      <button id="playBtn" type="button" hidden>Play instead</button>
+      <button id="endBtn" type="button" hidden>End game</button>
+      <button id="leaveBtn" type="button">Leave</button>
+    </div>
+  </div>
+  <div id="stageNote" class="muted small center" hidden></div>
+  <div id="stage" class="stage" hidden></div>
+</main>
+
+<div id="toasts" class="toasts"></div>
+<div id="connBar" class="connbar" hidden></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 // Dashboard (PC browser): live view of every device, starts tests, shows and exports results.
 
 import { DEFAULT_PRESET, PRESETS, presetDuration } from '../shared/presets.ts';
-import { PROTOCOL_VERSION, type PeerView, type S2C, type TestState } from '../shared/protocol.ts';
+import { PROTOCOL_VERSION, type C2S, type PeerView, type S2C, type TestState } from '../shared/protocol.ts';
 import { toCsv, type RunResult, type StepResult } from '../shared/report.ts';
 import type { Summary } from '../shared/stats.ts';
 import { LIMITS, type Grade } from '../shared/verdict.ts';
@@ -10,7 +10,7 @@ import { drawSpark, esc, gradeClass } from './spark.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const key = new URLSearchParams(location.search).get('key') ?? '';
-const conn = new Conn();
+const conn = new Conn<S2C, C2S>();
 let lastResult: RunResult | null = null;
 let test: TestState | null = null;
 let testAt = 0;

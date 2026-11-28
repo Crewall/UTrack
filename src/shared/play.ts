@@ -1,0 +1,98 @@
+// Messages of the game frame (WebSocket /play).
+
+import type { GameMeta } from '../games/types.ts';
+import type { Rules, UsageStatus } from './rules.ts';
+
+export const PLAY_VERSION = 1;
+
+export type Phase = 'waiting' | 'playing' | 'results';
+export type Role = 'player' | 'spectator';
+
+export interface LobbyEntry {
+  code: string;
+  gameId: string;
+  gameName: string;
+  host: string;
+  players: number;
+  maxPlayers: number;
+  phase: Phase;
+}
+
+export interface MemberView {
+  id: string;
+  name: string;
+  role: Role;
+  connected: boolean;
+  /** Round-trip time to the server in ms (null = unknown). */
+  rtt: number | null;
+  /** Points summed over all rounds of this session. */
+  total: number;
+  inRound: boolean;
+}
+
+export interface ResultView {
+  roundNo: number;
+  ranking: { id: string; name: string; points: number; total: number; note?: string }[];
+  summary?: string;
+}
+
+export interface SessionView {
+  code: string;
+  game: GameMeta;
+  phase: Phase;
+  hostId: string | null;
+  roundNo: number;
+  /** null: the viewer is not part of this session yet (shows Join / Watch). */
+  you: { role: Role; waitingForRound: boolean } | null;
+  members: MemberView[];
+  result: ResultView | null;
+  /** Game state to build the view from, while a round is running. */
+  snapshot?: unknown;
+}
+
+export interface AdminView {
+  rules: Rules;
+  online: number;
+  sessions: { code: string; gameName: string; phase: Phase; players: number; spectators: number; ageMin: number }[];
+  /** Anonymous daily aggregates, newest first. */
+  days: { date: string; players: number; minutes: number }[];
+  privacy: { retentionDays: number; encrypted: boolean };
+}
+
+// ---- client → server -------------------------------------------------------
+
+export type PlayC2S =
+  | { t: 'hello'; v: number; role: 'user'; deviceId: string; name: string }
+  | { t: 'hello'; v: number; role: 'admin'; key: string }
+  | { t: 'pong'; seq: number }
+  | { t: 'rename'; name: string }
+  | { t: 'create'; game: string }
+  | { t: 'open'; code: string }
+  | { t: 'join'; code: string; as: Role }
+  | { t: 'leave' }
+  | { t: 'start' }
+  | { t: 'end' }
+  | { t: 'input'; data: unknown }
+  // admin
+  | { t: 'setRules'; rules: unknown }
+  | { t: 'endSession'; code: string };
+
+// ---- server → client -------------------------------------------------------
+
+export type NoticeLevel = 'info' | 'warn' | 'error';
+
+export type PlayS2C =
+  | { t: 'welcome'; you: { id: string; name: string }; games: GameMeta[]; status: UsageStatus; lobby: LobbyEntry[]; /** LAN address for share links. */ base: string }
+  | { t: 'ping'; seq: number }
+  | { t: 'status'; status: UsageStatus }
+  | { t: 'lobby'; lobby: LobbyEntry[] }
+  | { t: 'created'; code: string }
+  | { t: 'session'; session: SessionView }
+  | { t: 'gone'; code: string }
+  | { t: 'game'; data: unknown }
+  | { t: 'notice'; level: NoticeLevel; text: string }
+  | { t: 'admin'; state: AdminView }
+  | { t: 'saved' };
+
+export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const CODE_RE = /^[A-HJ-NP-Z2-9]{4}$/;

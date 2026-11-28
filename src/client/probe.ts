@@ -1,29 +1,17 @@
 // Phone page: joins with a nickname, answers pings, takes part in tests.
 
 import { ProbeCore } from '../shared/probeCore.ts';
-import { PROTOCOL_VERSION, cleanName, type S2C, type TestState } from '../shared/protocol.ts';
-import { Conn, store, type ConnStatus } from './conn.ts';
+import { PROTOCOL_VERSION, cleanName, type C2S, type S2C, type TestState } from '../shared/protocol.ts';
+import { Conn, deviceId, store, type ConnStatus } from './conn.ts';
 import { drawSpark, esc, gradeClass } from './spark.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-
-function deviceId(): string {
-  let id = store.get('deviceId');
-  if (!id) {
-    // crypto.randomUUID needs HTTPS; getRandomValues works on plain http too.
-    const b = new Uint8Array(8);
-    crypto.getRandomValues(b);
-    id = 'd-' + Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
-    store.set('deviceId', id);
-  }
-  return id;
-}
 
 let name = store.get('name') ?? '';
 let test: TestState | null = null;
 let testAt = 0;
 let connStatus: ConnStatus = 'connecting';
-const conn = new Conn();
+const conn = new Conn<S2C, C2S>();
 const core = new ProbeCore((m) => conn.send(m));
 
 const GRADE_TEXT: Record<string, string> = {

@@ -1,4 +1,6 @@
-// Builds the web client, serves it over HTTP and accepts WebSockets on /ws.
+// Builds the web client, serves it over HTTP and accepts WebSockets:
+//   /play  the game frame (phones, big screens, admin page)
+//   /ws    the network test kit
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -9,8 +11,13 @@ import * as esbuild from 'esbuild';
 import { WebSocketServer } from 'ws';
 import type { RunResult } from '../shared/report.ts';
 import { toCsv } from '../shared/report.ts';
+import { GAMES } from '../games/registry.ts';
+import type { GameServer } from '../games/types.ts';
 import { Hub } from './hub.ts';
 import { lanAddresses } from './network.ts';
+import { PlayHub } from './play/playHub.ts';
+import { RulesStore } from './play/rulesStore.ts';
+import { UsageStore } from './play/usage.ts';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -18,29 +25,50 @@ export interface ServerOptions {
   port: number;
   /** Where finished test results are written; null disables writing. */
   resultsDir: string | null;
-  /** Folder for the persistent admin key; null keeps it in memory only. */
+  /** Folder for keys, rules and usage data; null keeps everything in memory (tests). */
   dataDir: string | null;
+  /** Fake clock for rule evaluation (tests). */
+  now?: () => Date;
+  /** Override the game list (tests). */
+  games?: GameServer[];
 }
 
 export interface RunningServer {
   port: number;
   hub: Hub;
+  play: PlayHub;
+  usage: UsageStore;
+  rules: RulesStore;
   adminKey: string;
   joinUrls: string[];
   otherUrls: string[];
   close(): Promise<void>;
 }
 
+const HTML = 'text/html; charset=utf-8';
 const PAGES: Record<string, { file: string; type: string }> = {
-  '/': { file: 'public/index.html', type: 'text/html; charset=utf-8' },
-  '/dash': { file: 'public/dash.html', type: 'text/html; charset=utf-8' },
+  '/': { file: 'public/app.html', type: HTML },
+  '/admin': { file: 'public/admin.html', type: HTML },
+  '/net': { file: 'public/net.html', type: HTML },
+  '/dash': { file: 'public/dash.html', type: HTML },
   '/style.css': { file: 'public/style.css', type: 'text/css; charset=utf-8' },
 };
+
+function pageFor(pathname: string): { file: string; type: string } | undefined {
+  // Every game link (/g/CODE) is served by the app page; it reads the code itself.
+  if (/^\/g\/[A-Za-z0-9]{4}\/?$/.test(pathname)) return PAGES['/'];
+  return PAGES[pathname];
+}
 
 async function buildClient(): Promise<Map<string, string>> {
   const res = await esbuild.build({
     absWorkingDir: ROOT,
-    entryPoints: { probe: 'src/client/probe.ts', dash: 'src/client/dash.ts' },
+    entryPoints: {
+      app: 'src/client/app.ts',
+      admin: 'src/client/admin.ts',
+      probe: 'src/client/probe.ts',
+      dash: 'src/client/dash.ts',
+    },
     bundle: true,
     format: 'esm',
     target: ['es2020', 'chrome90', 'safari15'],
@@ -88,7 +116,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       res.end(bundle);
       return;
     }
-    const page = PAGES[url.pathname];
+    const page = pageFor(url.pathname);
     if (!page) {
       res.writeHead(url.pathname === '/favicon.ico' ? 204 : 404, headers);
       res.end();
@@ -108,12 +136,15 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   server.on('connection', (s) => s.setNoDelay(true));
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, perMessageDeflate: false });
+  const playWss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
   server.on('upgrade', (req, socket, head) => {
-    if (new URL(req.url ?? '/', 'http://x').pathname !== '/ws') {
+    const p = new URL(req.url ?? '/', 'http://x').pathname;
+    const target = p === '/play' ? playWss : p === '/ws' ? wss : null;
+    if (!target) {
       socket.destroy();
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+    target.handleUpgrade(req, socket, head, (ws) => target.emit('connection', ws, req));
   });
 
   await new Promise<void>((resolve, reject) => {
@@ -149,17 +180,33 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   });
   hub.attach(wss);
 
+  const dataFile = (name: string) => (opts.dataDir ? path.join(opts.dataDir, name) : null);
+  const rules = new RulesStore(dataFile('rules.json'));
+  const usage = new UsageStore({
+    file: dataFile('usage.dat'),
+    secretFile: dataFile('secret.key'),
+    retentionDays: () => rules.get().retentionDays,
+  });
+  const play = new PlayHub({ adminKey, rules, usage, games: opts.games ?? GAMES, baseUrl: joinUrls[0], now: opts.now });
+  play.attach(playWss);
+
   return {
     port,
     hub,
+    play,
+    usage,
+    rules,
     adminKey,
     joinUrls,
     otherUrls,
     close: () =>
       new Promise<void>((resolve) => {
         hub.close();
-        for (const c of wss.clients) c.terminate();
+        play.close();
+        usage.close();
+        for (const c of [...wss.clients, ...playWss.clients]) c.terminate();
         wss.close();
+        playWss.close();
         server.close(() => resolve());
         server.closeAllConnections();
       }),

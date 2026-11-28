@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Minigames admin</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="admin">
+<h1>Admin</h1>
+<form id="login" class="row" hidden>
+  <input id="key" placeholder="Admin key (shown in the server window)" autocomplete="off">
+  <button type="submit" class="primary">Open</button>
+</form>
+<main id="main" hidden>
+  <section>
+    <h2>Now</h2>
+    <p id="online" class="muted"></p>
+    <div class="tablewrap"><table id="sessions">
+      <thead><tr><th>Game</th><th>Link</th><th>State</th><th class="n">Players</th><th class="n">Watching</th><th class="n">Age</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+  </section>
+
+  <section>
+    <h2>Play-time rules</h2>
+    <form id="rules" class="rules">
+      <fieldset>
+        <legend>Daily limit per person</legend>
+        <label><input id="dailyLimitMin" type="number" min="1" max="480" required> min per day</label>
+        <label>Mode <select id="limitMode">
+          <option value="off">off</option>
+          <option value="soft">soft: a reminder only</option>
+          <option value="hard">hard: no new rounds after the limit</option>
+        </select></label>
+        <label>Warn <input id="warnBeforeMin" type="number" min="0" max="60" required> min before</label>
+      </fieldset>
+      <fieldset>
+        <legend>Game time</legend>
+        <label>Mode <select id="windowMode">
+          <option value="off">off: any time</option>
+          <option value="soft">soft: reminder outside game time</option>
+          <option value="hard">hard: games closed outside game time</option>
+        </select></label>
+        <div id="windows"></div>
+        <button id="addWindow" type="button" class="small">+ time window</button>
+        <div id="days" class="days"></div>
+      </fieldset>
+      <fieldset>
+        <legend>Privacy</legend>
+        <label>Keep anonymous daily totals for <input id="retentionDays" type="number" min="1" max="30" required> days</label>
+      </fieldset>
+      <div class="row"><button type="submit" class="primary">Save rules</button><span id="saved" class="muted small"></span></div>
+      <p class="muted small">Rules never interrupt a running round. They apply when joining, starting or before the next round.</p>
+    </form>
+  </section>
+
+  <section>
+    <h2>Usage <span class="muted small">(anonymous totals)</span></h2>
+    <div class="tablewrap"><table id="days-table">
+      <thead><tr><th>Day</th><th class="n">Players</th><th class="n">Total min</th><th class="n">Avg min / player</th></tr></thead>
+      <tbody></tbody>
+    </table></div>
+    <p id="privacy" class="muted small"></p>
+  </section>
+
+  <p><a id="netLink" href="/dash">Network test dashboard →</a></p>
+</main>
+<div id="banner" class="banner" hidden></div>
+<script type="module" src="/admin.js"></script>
+</body>
+</html>

@@ -57,7 +57,7 @@ export interface SessionView {
 
 export interface AdminView {
   /** Address phones open, plus other addresses of the server PC. */
-  urls: { phones: string; other: string[] };
+  urls: { phones: string; https: string | null; other: string[] };
   rules: Rules;
   online: number;
   sessions: { code: string; gameName: string; phase: Phase; players: number; spectators: number; ageMin: number }[];

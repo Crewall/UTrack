@@ -1,4 +1,5 @@
 import type { ViewFactory } from '../types.ts';
+import { DETECT, REASON_TEXT } from '../../shared/sense.ts';
 import type { CheckEntry, SoundMsg, SoundSnapshot } from './server.ts';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -17,13 +18,15 @@ export const soundcheckView: ViewFactory = (ctx, raw) => {
   ctx.root.appendChild(el);
 
   function entry(e: CheckEntry): string {
-    if (!e.emitted) return `<li><b>${name(e.from)}</b>: could not chirp (no speaker or offline).</li>`;
-    const lvl = (id: string) => (e.levels[id] !== undefined ? ` <small>${e.levels[id]} dB</small>` : '');
-    const part = (label: string, ids: string[], cls: string) =>
-      ids.length ? `<div class="${cls}">${label}: ${ids.map((id) => name(id) + lvl(id)).join(', ')}</div>` : '';
-    return `<li><b>${name(e.from)}</b> <span class="muted small">${(e.freq / 1000).toFixed(2)} kHz</span>
-      ${part('heard it', e.heard, 'good')}${part('did not hear', e.notHeard, 'bad')}${part("can't listen", e.unknown, 'muted')}
-      ${!e.heard.length && !e.notHeard.length ? '<div class="muted small">Nobody could listen. Listening needs the Android app (or HTTPS).</div>' : ''}</li>`;
+    if (!e.emitted) return `<li><b>${name(e.from)}</b>: could not play the chirp (offline, or no speaker access).</li>`;
+    const rows = [
+      ...e.heard.map((id) => `<div class="good">✓ ${name(id)} heard it <small>${e.levels[id] ?? '?'} dB</small></div>`),
+      ...e.notHeard.map((id) => `<div class="bad">✗ ${name(id)} did not hear it <small>${e.levels[id] ?? '?'} dB, needs about ${DETECT.snrDb}</small></div>`),
+      ...e.unknown.map((id) => `<div class="muted">– ${name(id)}: ${esc(REASON_TEXT[e.why?.[id] ?? 'no-answer'])}</div>`),
+    ];
+    const noOne = !e.heard.length && !e.notHeard.length;
+    return `<li><b>${name(e.from)}</b> chirped <span class="muted small">${(e.freq / 1000).toFixed(2)} kHz</span>${rows.join('')}
+      ${noOne ? '<div class="muted small">Nobody could listen, so there is no result. Open the HTTPS address (shown on the admin page) or use the Android app on the listening phones.</div>' : ''}</li>`;
   }
 
   function render(): void {
@@ -33,7 +36,7 @@ export const soundcheckView: ViewFactory = (ctx, raw) => {
     }).join('');
     el.innerHTML = `
       <p class="muted small">This device: microphone ${yes(c.mic)} · speaker ${yes(c.speaker)} · NFC ${yes(c.nfc)}${c.native ? ' · Android app' : ''}.
-        ${c.mic ? '' : 'It can chirp, but listening needs the Android app (or a browser on HTTPS).'}</p>
+        ${c.mic ? '' : 'It can chirp, but listening needs the HTTPS address (see the admin page) or the Android app.'}</p>
       ${ctx.me ? `<div class="actions">
         ${c.mic ? '<button type="button" data-act="arm">Enable microphone</button>' : ''}
         <button type="button" class="primary big" data-act="chirp" ${busy ? 'disabled' : ''}>${busy ? `${name(busy)} is chirping…` : 'Chirp from this phone'}</button>

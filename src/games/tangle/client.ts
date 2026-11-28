@@ -8,7 +8,7 @@
 
 import type { ViewFactory } from '../types.ts';
 import {
-  ARENA, F_ALIVE, F_DRAW, INPUT_RESEND_MS, STRIDE, extrapolate, predictOwn,
+  ARENA, F_ALIVE, F_DRAW, INPUT_RESEND_MS, STRIDE, extrapolate, predictOwn, wrapPolylines,
   type TangleMsg, type TangleSnapshot,
 } from './shared.ts';
 
@@ -87,6 +87,8 @@ export const tangleView: ViewFactory = (ctx, raw) => {
   const score = el.querySelector<HTMLElement>('.tg-score')!;
   const net = el.querySelector<HTMLElement>('.tg-net');
   const g = canvas.getContext('2d')!;
+  const round = cfg.shape === 'circle';
+  if (round) canvas.classList.add('round');
   const trailCanvas = document.createElement('canvas');
   const tg = trailCanvas.getContext('2d')!;
   let px = 0; // canvas size in device pixels
@@ -235,12 +237,23 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     if (!px) return;
     const now = performance.now();
     g.clearRect(0, 0, px, px);
+    g.save();
+    if (round) {
+      // Circular arena: dark disc, everything clipped to it.
+      g.beginPath();
+      g.arc(px / 2, px / 2, px / 2 - 1, 0, Math.PI * 2);
+      g.fillStyle = '#0d0f11';
+      g.fill();
+      g.clip();
+    }
     g.drawImage(trailCanvas, 0, 0);
     for (const p of ps) {
       const path = livePath(p, now);
-      if (p.drawing && path.length) stroke(g, p.color, [p.x, p.y, ...path]);
-      const hx = path.length ? path[path.length - 2] : p.x;
-      const hy = path.length ? path[path.length - 1] : p.y;
+      const pieces = cfg.wrap ? wrapPolylines(cfg.shape, p.x, p.y, path) : [[p.x, p.y, ...path]];
+      if (p.drawing && path.length) for (const piece of pieces) stroke(g, p.color, piece);
+      const last = pieces[pieces.length - 1];
+      const hx = path.length ? last[last.length - 2] : p.x;
+      const hy = path.length ? last[last.length - 1] : p.y;
       g.fillStyle = p.alive ? p.color : '#666';
       g.beginPath();
       g.arc(hx * k, hy * k, widthX10 * k * (p === mine ? 1.1 : 0.95), 0, Math.PI * 2);
@@ -252,6 +265,14 @@ export const tangleView: ViewFactory = (ctx, raw) => {
         g.arc(hx * k, hy * k, widthX10 * k * 2.2, 0, Math.PI * 2);
         g.stroke();
       }
+    }
+    g.restore();
+    if (round) {
+      g.strokeStyle = '#2c3035';
+      g.lineWidth = 2 * (window.devicePixelRatio || 1);
+      g.beginPath();
+      g.arc(px / 2, px / 2, px / 2 - 1, 0, Math.PI * 2);
+      g.stroke();
     }
     renderOverlay(now);
   }
@@ -276,10 +297,20 @@ export const tangleView: ViewFactory = (ctx, raw) => {
       const a = m.s[o + 3] / 1000;
       const moved = x !== p.x || y !== p.y;
       const draw = (f & F_DRAW) !== 0 && moved;
+      // A step much longer than normal means a border jump (same pieces as the server draws).
+      const dx = Math.cos(a) * stepX10;
+      const dy = Math.sin(a) * stepX10;
+      const jumped = Math.hypot(x - p.x, y - p.y) > stepX10 * 3;
       if (draw) {
-        if (!p.drawing || p.trails.length === 0) p.trails.push([p.x, p.y]);
-        p.trails[p.trails.length - 1].push(x, y);
-        stroke(tg, p.color, [p.x, p.y, x, y]);
+        if (!p.drawing || p.trails.length === 0) p.trails.push([x - dx, y - dy]);
+        else if (jumped) {
+          p.trails[p.trails.length - 1].push(p.x + dx, p.y + dy);
+          stroke(tg, p.color, [p.x, p.y, p.x + dx, p.y + dy]);
+          p.trails.push([x - dx, y - dy]);
+        }
+        const line = p.trails[p.trails.length - 1];
+        line.push(x, y);
+        stroke(tg, p.color, line.slice(-4));
       }
       let d = a - p.a;
       while (d > Math.PI) d -= 2 * Math.PI;

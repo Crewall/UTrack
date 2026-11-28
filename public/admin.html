@@ -9,12 +9,17 @@
 </head>
 <body class="admin">
 <h1>Admin</h1>
+<p id="adminStatus" class="muted">Connecting to the server…</p>
 <form id="login" class="row" hidden>
   <input id="key" placeholder="Admin key (shown in the server window)" autocomplete="off">
   <button type="submit" class="primary">Open</button>
 </form>
 <main id="main" hidden>
   <div class="joinrow"><span class="label">Phones open</span> <code id="phoneUrl">…</code> <button id="copyUrl" type="button">Copy</button></div>
+  <div id="httpsRow" class="joinrow" hidden><span class="label">With microphone (HTTPS)</span> <code id="httpsUrl">…</code> <button id="copyHttps" type="button">Copy</button></div>
+  <p id="httpsHint" class="muted small" hidden>The HTTPS address lets phone browsers use the microphone (sound sensor) without the app.
+    The first time, the phone warns that the connection is not private: tap <b>Advanced</b> → <b>Proceed</b>. That is expected:
+    the certificate was made by this PC, not bought.</p>
   <div id="otherUrls" class="muted small"></div>
   <section>
     <h2>Now</h2>

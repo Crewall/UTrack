@@ -120,7 +120,7 @@ async function client(name: string, caps?: SenseCaps): Promise<Client> {
 const key = (c: Client) => srv.usage.userKey(c.id);
 
 before(async () => {
-  srv = await startServer({ port: 0, resultsDir: null, dataDir: null, discoveryPort: null, games: [tapGame, crashGame, soundcheck] });
+  srv = await startServer({ port: 0, resultsDir: null, dataDir: null, discoveryPort: null, httpsPort: 0, games: [tapGame, crashGame, soundcheck] });
 });
 beforeEach(async () => {
   srv.rules.set({ ...DEFAULT_RULES, windowMode: 'off', limitMode: 'soft' });
@@ -276,6 +276,8 @@ test('proximity chirp: who heard it, who did not, who cannot listen; tools cost 
   assert.deepEqual(e.heard, [bob.id]);
   assert.deepEqual(e.notHeard, [cleo.id]);
   assert.deepEqual(e.unknown.sort(), [dan.id, eve.id].sort());
+  assert.equal((e as unknown as { why: Record<string, string> }).why[dan.id], 'no-mic');
+  assert.equal((e as unknown as { why: Record<string, string> }).why[eve.id], 'no-answer');
   assert.equal(e.levels[bob.id], 30);
   assert.equal(srv.usage.todaySec(key(anna)), 0, 'sound check is not play time');
 });
@@ -306,4 +308,44 @@ test('the host sets settings for this game only; players see only their own pers
   const other = await newSession(bob);
   const fresh = await bob.session((s) => s.code === other);
   assert.equal(fresh.session.settings!.values.bonus, 0);
+});
+
+test('a chirp is still played when nobody can listen (plain browsers), with the reason', async () => {
+  const browser = { mic: false, speaker: true, nfc: false, native: false };
+  const anna = await client('Anna', browser);
+  const bob = await client('Bob', browser);
+  const code = await newSession(anna, 'soundcheck');
+  bob.send({ t: 'join', code, as: 'player' });
+  await anna.session((s) => s.members.length === 2);
+  anna.send({ t: 'start' });
+  await anna.session((s) => s.phase === 'playing');
+  anna.send({ t: 'input', data: { t: 'chirp' } });
+  await anna.next((m) => m.t === 'sense' && m.op === 'emit');
+  const res = await bob.next<Extract<PlayS2C, { t: 'game' }>>((m) => m.t === 'game' && (m.data as { t: string }).t === 'entry', 3000);
+  const e = (res.data as { entry: { emitted: boolean; why: Record<string, string> } }).entry;
+  assert.equal(e.emitted, true);
+  assert.equal(e.why[bob.id], 'no-mic');
+});
+
+test('optional HTTPS serves the same app and live connection (self-made certificate)', async () => {
+  const https = await import('node:https');
+  assert.ok(srv.httpsUrl, 'HTTPS is on');
+  const port = Number(new URL(srv.httpsUrl!).port);
+  const page = await new Promise<{ status: number; body: string; cert: string }>((resolve, reject) => {
+    https.get({ host: 'localhost', port, path: '/', rejectUnauthorized: false }, (res) => {
+      let body = '';
+      const cert = (res.socket as import('node:tls').TLSSocket).getPeerCertificate().subjectaltname ?? '';
+      res.on('data', (d) => (body += d));
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body, cert }));
+    }).on('error', reject);
+  });
+  assert.equal(page.status, 200);
+  assert.match(page.body, /app\.js/);
+  assert.match(page.cert, /DNS:localhost/);
+  const ws = new WebSocket(`wss://localhost:${port}/play`, { rejectUnauthorized: false });
+  await new Promise((r, j) => (ws.once('open', r), ws.once('error', j)));
+  ws.send(JSON.stringify({ t: 'hello', v: PLAY_VERSION, role: 'user', deviceId: 'https-test-1', name: 'Sec' }));
+  const first = await new Promise<string>((r) => ws.once('message', (d) => r(d.toString())));
+  assert.equal(JSON.parse(first).t, 'welcome');
+  ws.close();
 });

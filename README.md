@@ -7,7 +7,8 @@ Everything runs on one office PC. No internet, no cloud, no install on the phone
 
 | Game | What | Players |
 |---|---|---|
-| **Tangle** | Steer a line that leaves a trail; cut others off, slip through gaps. Phone = left/right controller, PC/TV = big screen. | 1–12 |
+| **Tangle** | Steer a line that leaves a trail; cut others off, slip through gaps. Square or round map, optional border jump. Phone = left/right controller, PC/TV = big screen. | 1–12 |
+| **Sketch & guess** | One player draws a secret word, the others guess in an anonymous chat. | 2–16 |
 | **Reflex** | Tap when the screen flashes. Fastest wins. | 1–16 |
 | **Moles** | Real-life hidden roles around the office: tasks at printed spots, secret moles, meetings and votes on the phone. | 3–16 |
 | *Sound check* | Tool: tests the "same room" sensor between phones. Not counted as play time. | any |
@@ -48,6 +49,24 @@ After that, everything runs locally. The window shows the addresses, and the adm
 - **Dropped connection or locked screen:** the page reconnects by itself and puts you back into the running round.
 - **Joining late:** you watch the current round and play from the next one.
 - Open games are also listed on the start page, for anyone who missed the link.
+
+## Sketch & guess
+
+- Someone is picked to draw (secretly: nobody sees who). The drawer sees the word and gets pens, undo and clear.
+- Everyone else types guesses into the shared chat below the drawing. Guesses are anonymous lines: no names.
+- The drawer can't write, but taps good guesses to mark them **green and pin** them; tap again to unpin.
+- Between two guesses each player waits *(number of players × 1 s)*; the host can change the factor.
+- The round ends when someone types the exact word (upper/lower case doesn't matter) or after 2 minutes.
+  The guesser and the drawer score; after the round everyone sees the word.
+- The word list is a game setting: put in your own words, in any language.
+
+## Microphone in the browser (optional HTTPS)
+
+Phone browsers only allow the microphone on secure pages. The server therefore also runs on
+**`https://<pc-address>:8443`** (shown on the admin page and in the server window). The certificate is made by
+the PC itself, so the first time the phone warns *"Your connection is not private"*: tap **Advanced → Proceed**.
+After that, Sound check and the witness detection in Moles work without the Android app.
+Everything else works on the plain http address as before. Run `firewall-allow.bat` again once (it now also opens 8443).
 
 ## Emergency exit
 
@@ -155,7 +174,8 @@ Wi-Fi awake by themselves while you play.
 Start **Sound check** like a game with a few phones that have the Android app.
 Tap **Enable microphone**, then **Chirp from this phone**: the list shows who heard it and how loud (dB).
 Try the same room, the next room and the corridor. Detection needs a level of about 12 dB or more.
-Phone browsers can chirp but cannot listen (browsers only allow the microphone on HTTPS).
+On the plain http address phone browsers can chirp but not listen; use the HTTPS address (above) or the app.
+Each result lists every phone: heard (with level), did not hear, or why it could not listen.
 
 ## Troubleshooting
 

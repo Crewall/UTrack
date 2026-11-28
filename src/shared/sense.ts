@@ -117,7 +117,19 @@ export interface ChirpResult {
   emitted: boolean;
   heard: string[];
   notHeard: string[];
-  /** No microphone, permission denied, or no answer in time. */
+  /** Could not listen: see `why`. */
   unknown: string[];
+  why: Record<string, UnknownReason>;
   levels: Record<string, number>;
 }
+
+/** Why a phone could not report: no microphone access in this browser (needs HTTPS or the app),
+ * microphone blocked or failed, offline, or no answer in time. */
+export type UnknownReason = 'no-mic' | 'mic-failed' | 'offline' | 'no-answer';
+
+export const REASON_TEXT: Record<UnknownReason, string> = {
+  'no-mic': 'cannot listen here (needs the HTTPS address or the Android app)',
+  'mic-failed': 'microphone blocked or failed (allow it in the browser)',
+  offline: 'offline',
+  'no-answer': 'did not answer in time',
+};

@@ -53,7 +53,7 @@ test('catching needs the victim to confirm; cooldown; nearby phones become witne
   const mole = moles[0];
   const [v1, v2, w] = crew;
   for (const p of [...moles, ...crew]) f.caps.set(p.id, { mic: true, speaker: true, nfc: false, native: true });
-  f.onChirp((emitter, ls) => ({ freq: 18500, emitted: true, heard: ls.filter((id) => id === w.id), notHeard: ls.filter((id) => id !== w.id), unknown: [], levels: {} }));
+  f.onChirp((emitter, ls) => ({ freq: 18500, emitted: true, heard: ls.filter((id) => id === w.id), notHeard: ls.filter((id) => id !== w.id), unknown: [], why: {}, levels: {} }));
 
   round.onInput(mole.id, { t: 'catch', target: v1.id });
   assert.equal(viewOf(mole.id).me!.cooldownLeftMs > 0, true, 'no catching right after the start');

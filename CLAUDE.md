@@ -46,7 +46,8 @@ server, phones play in the browser. See `README.md` (usage) and `ROADMAP.md` (ph
   `src/games/registry.ts` (server) and `src/client/games.ts` (client). Games never touch
   sessions, usage or rules directly. They only use the `GameContext` / `ViewContext` APIs.
 - Browser features that need HTTPS (`crypto.randomUUID`, clipboard API, Web Share, wake lock,
-  sensors, microphone) are unavailable on the plain-http LAN page. Always have a fallback.
+  sensors, microphone) are unavailable on the plain-http LAN page (the optional HTTPS address on 8443 has them).
+  Always have a fallback.
 - Never put model names or identifiers in code, comments, commits or PR texts.
 
 ## Android app (`android/`)

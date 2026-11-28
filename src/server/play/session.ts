@@ -3,9 +3,10 @@
 // sees a GameContext.
 
 import { performance } from 'node:perf_hooks';
-import type { GameContext, GameRound, GameServer, PlayerInfo, RoundResult } from '../../games/types.ts';
+import type { GameContext, GameRound, GameServer, PlayerInfo, RoundResult, SettingValues } from '../../games/types.ts';
 import type { LobbyEntry, MemberView, NoticeLevel, Phase, ResultView, Role, SessionView } from '../../shared/play.ts';
 import type { UsageStatus } from '../../shared/rules.ts';
+import { NO_CAPS, type ChirpResult } from '../../shared/sense.ts';
 import type { User } from './user.ts';
 
 export interface SessionHost {
@@ -15,6 +16,10 @@ export interface SessionHost {
   notice(user: User, level: NoticeLevel, text: string): void;
   changed(): void;
   closed(code: string): void;
+  settings(game: GameServer): SettingValues;
+  stableCode(game: GameServer, label: string): string;
+  /** Run a proximity chirp (see PlayHub). */
+  chirp(emitter: User | null, listeners: User[]): Promise<ChirpResult>;
 }
 
 interface Member {
@@ -264,10 +269,30 @@ export class Session {
       },
       now: () => performance.now(),
       random: () => Math.random(),
+      settings: this.host.settings(this.game),
+      stableCode: (label) => this.host.stableCode(this.game, label),
       endRound: (r) => {
         if (current()) this.finishRound(r);
       },
+      sense: {
+        caps: (id) => this.members.get(id)?.user.caps ?? NO_CAPS,
+        chirp: (emitterId, listenerIds) => {
+          const ids = listenerIds ?? [...this.members.keys()].filter((id) => id !== emitterId);
+          const listeners = ids.flatMap((id) => {
+            const m = this.members.get(id);
+            return m && id !== emitterId ? [m.user] : [];
+          });
+          return this.host.chirp(this.members.get(emitterId)?.user ?? null, listeners);
+        },
+      },
     };
+  }
+
+  /** NFC tap between two phones of this session (Android app). */
+  nfc(reader: User, tapped: User): void {
+    if (this.phase !== 'playing' || !this.inRound(reader.id) || !this.members.has(tapped.id)) return;
+    this.touch();
+    this.safe(() => this.round?.onNfc?.(reader.id, tapped.id));
   }
 
   input(user: User, data: unknown): void {
@@ -382,6 +407,10 @@ export class Session {
 
   private accountMember(m: Member, now = performance.now()): void {
     if (m.lastAccount === null || !this.inRound(m.user.id)) return;
+    if (this.game.meta.tool) {
+      m.lastAccount = now;
+      return; // tools (e.g. sound check) are not play time
+    }
     const sec = (now - m.lastAccount) / 1000;
     m.lastAccount = now;
     this.host.account(m.user, sec);

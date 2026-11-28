@@ -12,9 +12,10 @@ import { WebSocketServer } from 'ws';
 import type { RunResult } from '../shared/report.ts';
 import { toCsv } from '../shared/report.ts';
 import { GAMES } from '../games/registry.ts';
-import type { GameServer } from '../games/types.ts';
+import type { GameServer, Printable } from '../games/types.ts';
 import { Hub } from './hub.ts';
 import { lanAddresses } from './network.ts';
+import { GameSettingsStore } from './play/gameSettings.ts';
 import { PlayHub } from './play/playHub.ts';
 import { RulesStore } from './play/rulesStore.ts';
 import { UsageStore } from './play/usage.ts';
@@ -81,6 +82,24 @@ async function buildClient(): Promise<Map<string, string>> {
   return out;
 }
 
+const escHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** Printable cards page (A4, cut along the lines). */
+function printPage(p: Printable): string {
+  const cards = p.cards
+    .map((c) => `<div class="card"><div class="code">${escHtml(c.code)}</div><div class="label">${escHtml(c.label)}</div></div>`)
+    .join('');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escHtml(p.title)}</title><style>
+    body{font-family:system-ui,sans-serif;margin:16px;color:#000;background:#fff}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0}
+    .card{border:1px dashed #999;padding:22px 12px;text-align:center;break-inside:avoid}
+    .code{font:700 54px/1 ui-monospace,Consolas,monospace;letter-spacing:.12em}
+    .label{margin-top:10px;font-size:16px}
+    @media print{.intro{display:none}}
+  </style></head><body><div class="intro"><h1>${escHtml(p.title)}</h1><p>${escHtml(p.intro)}</p>
+  <p><button onclick="print()">Print</button></p></div><div class="grid">${cards}</div></body></html>`;
+}
+
 function loadAdminKey(dataDir: string | null): string {
   const fresh = () => crypto.randomBytes(4).toString('hex');
   if (!dataDir) return fresh();
@@ -107,9 +126,19 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const bundles = await buildClient();
   const adminKey = loadAdminKey(opts.dataDir);
 
+  let playRef: PlayHub | null = null;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
+    const print = /^\/print\/([a-z0-9-]+)$/.exec(url.pathname);
+    if (print) {
+      const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+      const allowed = ip === '127.0.0.1' || ip === '::1' || url.searchParams.get('key') === adminKey;
+      const p = allowed ? playRef?.printable(print[1]) : null;
+      res.writeHead(!allowed ? 403 : p ? 200 : 404, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
+      res.end(p ? printPage(p) : allowed ? 'Not found' : 'Admin key needed');
+      return;
+    }
     const bundle = bundles.get(url.pathname);
     if (bundle !== undefined) {
       res.writeHead(200, { ...headers, 'Content-Type': 'text/javascript; charset=utf-8' });
@@ -187,8 +216,10 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     secretFile: dataFile('secret.key'),
     retentionDays: () => rules.get().retentionDays,
   });
-  const play = new PlayHub({ adminKey, rules, usage, games: opts.games ?? GAMES, baseUrl: joinUrls[0], now: opts.now });
+  const gameSettings = new GameSettingsStore(dataFile('games.json'));
+  const play = new PlayHub({ adminKey, rules, usage, gameSettings, games: opts.games ?? GAMES, baseUrl: joinUrls[0], now: opts.now });
   play.attach(playWss);
+  playRef = play;
 
   return {
     port,

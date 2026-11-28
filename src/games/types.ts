@@ -4,6 +4,8 @@
 // Games never deal with sessions, links, time limits or connections. The
 // frame does that and hands the game a small context object.
 
+import type { ChirpResult, SenseCaps } from '../shared/sense.ts';
+
 export interface GameMeta {
   id: string;
   name: string;
@@ -11,6 +13,31 @@ export interface GameMeta {
   tagline: string;
   minPlayers: number;
   maxPlayers: number;
+  /** A utility rather than a game (e.g. sound check): play time is not counted. */
+  tool?: boolean;
+  /** Admin-editable settings. */
+  settings?: SettingDef[];
+}
+
+/** A setting the admin can change for a game (admin page renders a form from these). */
+export interface SettingDef {
+  key: string;
+  label: string;
+  /** list = one entry per line. */
+  type: 'number' | 'text' | 'list' | 'bool';
+  default: number | string | string[] | boolean;
+  min?: number;
+  max?: number;
+  help?: string;
+}
+
+export type SettingValues = Record<string, number | string | string[] | boolean>;
+
+/** Cards the admin can print (e.g. codes to stick on places in the office). */
+export interface Printable {
+  title: string;
+  intro: string;
+  cards: { label: string; code: string }[];
 }
 
 export interface PlayerInfo {
@@ -47,8 +74,21 @@ export interface GameContext {
   setInterval(fn: () => void, ms: number): void;
   now(): number;
   random(): number;
+  /** Admin settings for this game (defaults filled in). */
+  settings: SettingValues;
+  /** Short code that stays the same for the same label (e.g. printed on a card). */
+  stableCode(label: string): string;
   /** Finish the round. Call exactly once. */
   endRound(result: RoundResult): void;
+  /** Closeness sensing. Works only on devices that report the capability. */
+  sense: {
+    caps(playerId: string): SenseCaps;
+    /**
+     * The emitter plays a near-ultrasound chirp; the listeners (default: every other
+     * connected player and spectator with a microphone) report whether they heard it.
+     */
+    chirp(emitterId: string, listenerIds?: string[]): Promise<ChirpResult>;
+  };
 }
 
 export interface GameRound {
@@ -60,11 +100,15 @@ export interface GameRound {
   snapshot(forPlayer: string | null): unknown;
   onDisconnect?(playerId: string): void;
   onReconnect?(playerId: string): void;
+  /** Phone `readerId` was tapped against phone `tappedId` (NFC, Android app only). */
+  onNfc?(readerId: string, tappedId: string): void;
   dispose?(): void;
 }
 
 export interface GameServer {
   meta: GameMeta;
+  /** Optional printable cards for the admin page. */
+  printable?(settings: SettingValues, stableCode: (label: string) => string): Printable;
   /**
    * Begin a round. Do not send messages synchronously in here: clients build
    * their view from snapshot() right after; use ctx.setTimeout for the first event.
@@ -81,6 +125,8 @@ export interface ViewContext {
   me: string | null;
   players: readonly PlayerInfo[];
   send(data: unknown): void;
+  /** This device's sensing abilities; arm() asks for microphone permission (call from a tap). */
+  sense: { caps: SenseCaps; arm(): Promise<boolean> };
 }
 
 export interface GameView {

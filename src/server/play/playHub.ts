@@ -5,13 +5,15 @@ import crypto from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import { performance } from 'node:perf_hooks';
 import { WebSocket, type RawData, type WebSocketServer } from 'ws';
-import type { GameServer } from '../../games/types.ts';
+import type { GameServer, Printable } from '../../games/types.ts';
 import {
   CODE_ALPHABET, CODE_RE, PLAY_VERSION,
   type AdminView, type LobbyEntry, type NoticeLevel, type PlayC2S, type PlayS2C,
 } from '../../shared/play.ts';
 import { CLOSE_BAD_HELLO, CLOSE_REPLACED, CLOSE_UNAUTHORIZED, cleanName } from '../../shared/protocol.ts';
 import { dayKey, evaluate, type UsageStatus } from '../../shared/rules.ts';
+import { CHIRP_FREQS, CHIRP_MS, EMIT_DELAY_MS, LISTEN_MS, type ChirpResult, type SenseCaps } from '../../shared/sense.ts';
+import type { GameSettingsStore } from './gameSettings.ts';
 import type { RulesStore } from './rulesStore.ts';
 import { Session, type SessionHost } from './session.ts';
 import type { UsageStore } from './usage.ts';
@@ -23,12 +25,27 @@ const STATUS_EVERY_MS = 15_000;
 const SWEEP_EVERY_MS = 10_000;
 const ADMIN_EVERY_MS = 2000;
 const FORGET_USER_AFTER_MS = 30 * 60_000;
+/** Listeners must answer within this time after the chirp window. */
+const SENSE_GRACE_MS = 2500;
+
+interface PendingChirp {
+  result: ChirpResult;
+  waiting: Set<string>;
+  done: (r: ChirpResult) => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+function sanitizeCaps(raw: unknown): SenseCaps {
+  const c = (raw ?? {}) as Partial<SenseCaps>;
+  return { mic: c.mic === true, speaker: c.speaker === true, nfc: c.nfc === true, native: c.native === true };
+}
 
 export interface PlayHubOptions {
   adminKey: string;
   rules: RulesStore;
   usage: UsageStore;
   games: GameServer[];
+  gameSettings: GameSettingsStore;
   /** LAN address phones use, e.g. http://192.168.1.20:8765 (for share links). */
   baseUrl: string;
   /** Clock for rule evaluation (tests can fake it). */
@@ -50,6 +67,7 @@ export class PlayHub {
   private readonly sessionHost: SessionHost;
   private pingSeq = 0;
   private lobbyTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly chirps = new Map<string, PendingChirp>();
 
   constructor(opts: PlayHubOptions) {
     this.opts = opts;
@@ -64,6 +82,9 @@ export class PlayHub {
         this.sessions.delete(code);
         this.changed();
       },
+      chirp: (emitter, listeners) => this.chirp(emitter, listeners),
+      settings: (game) => this.opts.gameSettings.get(game),
+      stableCode: (game, label) => this.stableCode(game, label),
     };
     const every = (ms: number, fn: () => void) => this.timers.push(setInterval(fn, ms));
     every(PING_EVERY_MS, () => this.pingAll());
@@ -151,7 +172,7 @@ export class PlayHub {
     const name = cleanName(msg.name) || 'Player';
     let user = this.users.get(id);
     if (!user) {
-      user = new User(id, this.opts.usage.userKey(id), name);
+      user = new User(id, this.opts.usage.userKey(id), name, crypto.randomBytes(6).toString('hex'));
       this.users.set(id, user);
     } else if (user.ws && user.ws !== ws) {
       const old = user.ws;
@@ -160,6 +181,7 @@ export class PlayHub {
     }
     user.ws = ws;
     user.name = name;
+    user.caps = sanitizeCaps(msg.caps);
     user.lastSeen = Date.now();
     user.send({
       t: 'welcome',
@@ -168,6 +190,7 @@ export class PlayHub {
       status: this.status(user),
       lobby: this.lobby(),
       base: this.opts.baseUrl,
+      nfcToken: user.nfcToken,
     });
     return user;
   }
@@ -242,7 +265,70 @@ export class PlayHub {
       case 'input':
         this.current(user)?.input(user, msg.data);
         return;
+      case 'caps':
+        user.caps = sanitizeCaps(msg.caps);
+        this.current(user)?.broadcastState();
+        return;
+      case 'senseResult':
+        this.onSenseResult(user, msg);
+        return;
+      case 'nfc': {
+        const tapped = [...this.users.values()].find((u) => u.nfcToken === String(msg.token));
+        const s = this.current(user);
+        if (tapped && s && tapped.id !== user.id) s.nfc(user, tapped);
+        return;
+      }
     }
+  }
+
+  // ---- proximity chirps ----------------------------------------------------
+
+  /** Emitter plays a chirp; listeners report whether they heard it. Always resolves. */
+  chirp(emitter: User | null, listeners: User[]): Promise<ChirpResult> {
+    const used = new Set([...this.chirps.values()].map((c) => c.result.freq));
+    const freq = CHIRP_FREQS.find((f) => !used.has(f)) ?? CHIRP_FREQS[this.chirps.size % CHIRP_FREQS.length];
+    const result: ChirpResult = { freq, emitted: false, heard: [], notHeard: [], unknown: [], levels: {} };
+    const able = listeners.filter((u) => u.connected && u.caps.mic);
+    for (const u of listeners) if (!able.includes(u)) result.unknown.push(u.id);
+    if (!emitter || !emitter.connected || !emitter.caps.speaker || able.length === 0) {
+      result.unknown = listeners.map((u) => u.id);
+      return Promise.resolve(result);
+    }
+    const id = crypto.randomBytes(6).toString('hex');
+    return new Promise((resolve) => {
+      const finish = () => {
+        const p = this.chirps.get(id);
+        if (!p) return;
+        this.chirps.delete(id);
+        clearTimeout(p.timer);
+        for (const uid of p.waiting) p.result.unknown.push(uid);
+        p.waiting.clear();
+        resolve(p.result);
+      };
+      this.chirps.set(id, {
+        result,
+        waiting: new Set(able.map((u) => u.id)),
+        done: finish,
+        timer: setTimeout(finish, LISTEN_MS + SENSE_GRACE_MS),
+      });
+      for (const u of able) u.send({ t: 'sense', op: 'listen', id, freq, ms: LISTEN_MS });
+      setTimeout(() => {
+        if (!this.chirps.has(id)) return;
+        result.emitted = emitter.connected;
+        emitter.send({ t: 'sense', op: 'emit', id, freq, ms: CHIRP_MS });
+      }, EMIT_DELAY_MS);
+    });
+  }
+
+  private onSenseResult(user: User, msg: Extract<PlayC2S, { t: 'senseResult' }>): void {
+    const p = this.chirps.get(String(msg.id));
+    if (!p || !p.waiting.delete(user.id)) return;
+    if (!msg.ok) p.result.unknown.push(user.id);
+    else {
+      (msg.heard ? p.result.heard : p.result.notHeard).push(user.id);
+      p.result.levels[user.id] = Math.round(Number(msg.peakDb) || 0);
+    }
+    if (p.waiting.size === 0) p.done(p.result);
   }
 
   private onAdminMessage(ws: WebSocket, msg: PlayC2S): void {
@@ -257,6 +343,14 @@ export class PlayHub {
       case 'endSession':
         this.sessions.get(String(msg.code))?.end(null);
         return;
+      case 'setGameSettings': {
+        const game = this.games.get(String(msg.game));
+        if (!game) return;
+        this.opts.gameSettings.set(game, msg.values);
+        this.sendWs(ws, { t: 'saved' });
+        this.pushAdmin();
+        return;
+      }
     }
   }
 
@@ -361,7 +455,27 @@ export class PlayHub {
       })),
       days: this.opts.usage.aggregates(),
       privacy: { retentionDays: rules.retentionDays, encrypted: this.opts.usage.encrypted },
+      games: [...this.games.values()]
+        .filter((g) => g.meta.settings?.length || g.printable)
+        .map((g) => ({
+          id: g.meta.id,
+          name: g.meta.name,
+          settings: g.meta.settings ?? [],
+          values: this.opts.gameSettings.get(g),
+          printable: !!g.printable,
+        })),
     };
+  }
+
+  /** Stable short code per game + label (same after restarts; printed on cards). */
+  stableCode(game: GameServer, label: string): string {
+    return this.opts.usage.stableCode(`${game.meta.id}:${label.toLowerCase()}`, CODE_ALPHABET);
+  }
+
+  printable(gameId: string): Printable | null {
+    const g = this.games.get(gameId);
+    if (!g?.printable) return null;
+    return g.printable(this.opts.gameSettings.get(g), (label) => this.stableCode(g, label));
   }
 
   private pushAdmin(): void {

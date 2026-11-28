@@ -1,5 +1,6 @@
 // Admin page: play-time rules, running games, anonymous usage totals.
 
+import type { SettingDef, SettingValues } from '../games/types.ts';
 import { PLAY_VERSION, type AdminView, type PlayC2S, type PlayS2C } from '../shared/play.ts';
 import type { Mode, Rules } from '../shared/rules.ts';
 import { Conn } from './conn.ts';
@@ -30,6 +31,9 @@ let key = getKey();
 const conn = new Conn<PlayS2C, PlayC2S>('/play');
 let formDirty = false;
 let loaded = false;
+/** Game settings forms with unsaved edits (not overwritten by live updates). */
+const dirtyGames = new Set<string>();
+let lastSavedGame: string | null = null;
 
 // ---- rules form --------------------------------------------------------------
 
@@ -86,11 +90,64 @@ $<HTMLFormElement>('rules').addEventListener('submit', (e) => {
   conn.send({ t: 'setRules', rules: readForm() });
 });
 
+// ---- game settings -------------------------------------------------------------
+
+function field(d: SettingDef, value: SettingValues[string]): string {
+  const id = `gs-${d.key}`;
+  const help = d.help ? `<span class="muted small">${esc(d.help)}</span>` : '';
+  switch (d.type) {
+    case 'number':
+      return `<label>${esc(d.label)} <input type="number" data-key="${d.key}" value="${Number(value)}" ${d.min !== undefined ? `min="${d.min}"` : ''} ${d.max !== undefined ? `max="${d.max}"` : ''}></label>${help}`;
+    case 'bool':
+      return `<label><input type="checkbox" data-key="${d.key}" ${value ? 'checked' : ''}> ${esc(d.label)}</label>${help}`;
+    case 'text':
+      return `<label>${esc(d.label)} <input type="text" data-key="${d.key}" value="${esc(String(value))}"></label>${help}`;
+    case 'list':
+      return `<label for="${id}">${esc(d.label)}</label><textarea id="${id}" data-key="${d.key}" rows="${Math.min(12, Math.max(4, (value as string[]).length + 1))}">${esc((value as string[]).join('\n'))}</textarea>${help}`;
+  }
+}
+
+function renderGames(games: AdminView['games']): void {
+  $('gamesSection').hidden = games.length === 0;
+  const host = $('gameSettings');
+  for (const g of games) {
+    let form = host.querySelector<HTMLFormElement>(`form[data-game="${g.id}"]`);
+    if (!form) {
+      form = document.createElement('form');
+      form.className = 'rules';
+      form.dataset.game = g.id;
+      host.appendChild(form);
+    } else if (dirtyGames.has(g.id)) continue;
+    const print = g.printable ? `<a href="/print/${g.id}${key ? `?key=${encodeURIComponent(key)}` : ''}" target="_blank">Print cards →</a>` : '';
+    form.innerHTML = `<fieldset><legend>${esc(g.name)}</legend>${g.settings.map((d) => field(d, g.values[d.key])).join('')}
+      <div class="row"><button type="submit" class="primary">Save ${esc(g.name)} settings</button>${print}</div></fieldset>`;
+  }
+}
+
+$('gameSettings').addEventListener('input', (e) => {
+  const game = (e.target as HTMLElement).closest('form')?.dataset.game;
+  if (game) dirtyGames.add(game);
+});
+$('gameSettings').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const form = e.target as HTMLFormElement;
+  const values: Record<string, unknown> = {};
+  form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-key]').forEach((el) => {
+    const k = el.dataset.key!;
+    if (el instanceof HTMLInputElement && el.type === 'checkbox') values[k] = el.checked;
+    else if (el instanceof HTMLInputElement && el.type === 'number') values[k] = Number(el.value);
+    else values[k] = el.value;
+  });
+  lastSavedGame = form.dataset.game ?? null;
+  conn.send({ t: 'setGameSettings', game: form.dataset.game ?? '', values });
+});
+
 // ---- state -------------------------------------------------------------------
 
 function render(s: AdminView): void {
   if (!loaded || !formDirty) fillForm(s.rules);
   loaded = true;
+  renderGames(s.games);
   $('online').textContent = `${s.online} device${s.online === 1 ? '' : 's'} connected · ${s.sessions.length} open game${s.sessions.length === 1 ? '' : 's'}`;
   $('sessions').querySelector('tbody')!.innerHTML = s.sessions.length
     ? s.sessions.map((x) => `<tr>
@@ -136,8 +193,13 @@ conn.onMessage = (m) => {
     $<HTMLAnchorElement>('netLink').href = key ? `/dash?key=${encodeURIComponent(key)}` : '/dash';
     render(m.state);
   } else if (m.t === 'saved') {
-    formDirty = false;
-    $('saved').textContent = 'Saved.';
+    if (lastSavedGame) {
+      dirtyGames.delete(lastSavedGame);
+      lastSavedGame = null;
+    } else {
+      formDirty = false;
+      $('saved').textContent = 'Saved.';
+    }
   }
 };
 

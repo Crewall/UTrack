@@ -3,10 +3,12 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, test } from 'node:test';
 import { WebSocket } from 'ws';
+import { soundcheck } from '../src/games/soundcheck/server.ts';
 import type { GameServer } from '../src/games/types.ts';
 import { startServer, type RunningServer } from '../src/server/app.ts';
 import { PLAY_VERSION, type PlayC2S, type PlayS2C, type SessionView } from '../src/shared/play.ts';
 import { DEFAULT_RULES } from '../src/shared/rules.ts';
+import type { SenseCaps } from '../src/shared/sense.ts';
 
 /** Every player presses once; order of presses is the ranking. */
 const tapGame: GameServer = {
@@ -49,15 +51,21 @@ class Client {
     ws.on('message', (d) => {
       const m = JSON.parse(d.toString()) as PlayS2C;
       if (m.t === 'ping') return this.send({ t: 'pong', seq: m.seq });
+      if (m.t === 'sense' && m.op === 'listen' && this.hears !== null) {
+        this.send({ t: 'senseResult', id: m.id, ok: true, heard: this.hears, peakDb: this.hears ? 30 : 4 });
+      }
       this.msgs.push(m);
     });
   }
 
-  static async connect(port: number, id: string, name: string): Promise<Client> {
+  /** How this fake device answers 'listen' requests (null = never answers). */
+  hears: boolean | null = null;
+
+  static async connect(port: number, id: string, name: string, caps?: SenseCaps): Promise<Client> {
     const ws = new WebSocket(`ws://localhost:${port}/play`);
     await new Promise((r) => ws.once('open', r));
     const c = new Client(ws, id);
-    c.send({ t: 'hello', v: PLAY_VERSION, role: 'user', deviceId: id, name });
+    c.send({ t: 'hello', v: PLAY_VERSION, role: 'user', deviceId: id, name, caps });
     await c.next((m) => m.t === 'welcome');
     return c;
   }
@@ -97,15 +105,15 @@ let srv: RunningServer;
 let n = 0;
 const uid = (p: string) => `${p}-${++n}-test`;
 const clients: Client[] = [];
-async function client(name: string): Promise<Client> {
-  const c = await Client.connect(srv.port, uid(name), name);
+async function client(name: string, caps?: SenseCaps): Promise<Client> {
+  const c = await Client.connect(srv.port, uid(name), name, caps);
   clients.push(c);
   return c;
 }
 const key = (c: Client) => srv.usage.userKey(c.id);
 
 before(async () => {
-  srv = await startServer({ port: 0, resultsDir: null, dataDir: null, games: [tapGame, crashGame] });
+  srv = await startServer({ port: 0, resultsDir: null, dataDir: null, discoveryPort: null, games: [tapGame, crashGame, soundcheck] });
 });
 beforeEach(async () => {
   srv.rules.set({ ...DEFAULT_RULES, windowMode: 'off', limitMode: 'soft' });
@@ -237,4 +245,30 @@ test('last one leaving closes the session; lobby lists open sessions', async () 
   anna.send({ t: 'leave' });
   await bob.next((m) => m.t === 'lobby' && !m.lobby.some((l) => l.code === code));
   assert.ok(!srv.play.sessions.has(code));
+});
+
+test('proximity chirp: who heard it, who did not, who cannot listen; tools cost no play time', async () => {
+  const phone = { mic: true, speaker: true, nfc: false, native: true };
+  const anna = await client('Anna', phone);
+  const bob = await client('Bob', phone);
+  const cleo = await client('Cleo', phone);
+  const dan = await client('Dan', { ...phone, mic: false }); // plain browser: cannot listen
+  const eve = await client('Eve', phone); // has a mic but never answers
+  bob.hears = true;
+  cleo.hears = false;
+  const code = await newSession(anna, 'soundcheck');
+  for (const c of [bob, cleo, dan, eve]) c.send({ t: 'join', code, as: 'player' });
+  await anna.session((s) => s.members.length === 5);
+  anna.send({ t: 'start' });
+  await anna.session((s) => s.phase === 'playing');
+  anna.send({ t: 'input', data: { t: 'chirp' } });
+  const emit = await anna.next<Extract<PlayS2C, { t: 'sense' }>>((m) => m.t === 'sense');
+  assert.equal(emit.op, 'emit');
+  const res = await bob.next<Extract<PlayS2C, { t: 'game' }>>((m) => m.t === 'game' && (m.data as { t: string }).t === 'entry', 6000);
+  const e = (res.data as { entry: { heard: string[]; notHeard: string[]; unknown: string[]; levels: Record<string, number> } }).entry;
+  assert.deepEqual(e.heard, [bob.id]);
+  assert.deepEqual(e.notHeard, [cleo.id]);
+  assert.deepEqual(e.unknown.sort(), [dan.id, eve.id].sort());
+  assert.equal(e.levels[bob.id], 30);
+  assert.equal(srv.usage.todaySec(key(anna)), 0, 'sound check is not play time');
 });

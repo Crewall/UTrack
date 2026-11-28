@@ -11,7 +11,7 @@ import { startServer, type RunningServer } from '../src/server/app.ts';
 let srv: RunningServer;
 
 before(async () => {
-  srv = await startServer({ port: 0, resultsDir: null, dataDir: null });
+  srv = await startServer({ port: 0, resultsDir: null, dataDir: null, discoveryPort: null });
 });
 after(async () => {
   await srv.close();

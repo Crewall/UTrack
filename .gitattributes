@@ -1,2 +1,5 @@
 *.bat text eol=crlf
 * text=auto
+gradlew text eol=lf
+*.jar binary
+*.keystore binary

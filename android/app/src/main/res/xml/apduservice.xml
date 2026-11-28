@@ -1,0 +1,7 @@
+<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/nfc_service"
+    android:requireDeviceUnlock="false">
+    <aid-group android:category="other" android:description="@string/nfc_service">
+        <aid-filter android:name="F0555452414B31" />
+    </aid-group>
+</host-apdu-service>

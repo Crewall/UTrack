@@ -3,9 +3,14 @@
 Minigames for 5–15 colleagues, played on phones over the office network.
 Everything runs on one office PC. No internet, no cloud, no install on the phones.
 
-**Status:** the frame is ready (game links, spectators, reconnects, admin rules,
-privacy-first play-time limits) with one sample game, **Reflex**. The network test kit is
-included. See [ROADMAP.md](ROADMAP.md).
+**Status:** all roadmap phases are built and waiting for real-life testing. See [ROADMAP.md](ROADMAP.md).
+
+| Game | What | Players |
+|---|---|---|
+| **Tangle** | Steer a line that leaves a trail; cut others off, slip through gaps. Phone = left/right controller, PC/TV = big screen. | 1–12 |
+| **Reflex** | Tap when the screen flashes. Fastest wins. | 1–16 |
+| **Moles** | Real-life hidden roles around the office: tasks at printed spots, secret moles, meetings and votes on the phone. | 3–16 |
+| *Sound check* | Tool: tests the "same room" sensor between phones. Not counted as play time. | any |
 
 ---
 
@@ -16,7 +21,7 @@ included. See [ROADMAP.md](ROADMAP.md).
 2. **Get this folder onto the PC**: on GitHub, *Code → Download ZIP*, and unzip it (or `git clone`).
 3. **Allow phones through the firewall**: right-click `firewall-allow.bat` → *Run as administrator*.
    Alternatively, when Windows asks on the first start, allow Node.js on **all** networks.
-   On a company-managed PC this may be blocked. Then IT has to allow inbound TCP port 8765.
+   On a company-managed PC this may be blocked. Then IT has to allow inbound TCP 8765 (and UDP 8766 for the app's auto-discovery).
 
 ## Start
 
@@ -41,6 +46,34 @@ After that, everything runs locally. The window shows the addresses, and the adm
 - **Dropped connection or locked screen:** the page reconnects by itself and puts you back into the running round.
 - **Joining late:** you watch the current round and play from the next one.
 - Open games are also listed on the start page, for anyone who missed the link.
+
+## Moles setup (once)
+
+1. Admin page → **Game settings → Moles**: list the task spots in your office (one per line) and the meeting point.
+2. **Print cards →** prints one card per spot with a 4-letter code. Stick each card at its place.
+3. Start Moles like any game (at least 3 players). Everyone looks at their role in private.
+   - **Crew:** walk to your task spots and type the code you find there.
+   - **Moles:** tag someone in person, then tap *Caught someone*, pick them, and they confirm on their phone.
+     With the Android app on both phones, tapping the phones together (NFC) is enough.
+   - **Caught?** Stay where you are and keep quiet until someone finds you and reports it.
+   - **Meetings:** *Report / meeting* calls everyone to the meeting point. Discuss, then vote on the phone.
+   - **With the Android app,** a caught player's phone gives a short high-pitched chirp; phones nearby
+     that hear it warn their owner ("you heard something nearby").
+   - The crew wins by finishing all tasks or voting out every mole. The moles win when they equal the crew, or when time runs out.
+
+## Android app (optional)
+
+Everything works in the phone browser. The app adds what browsers block on a plain-http
+office page: **microphone** (for the "same room" sound sensor), **NFC** phone taps, and the screen staying awake.
+The app is only a thin shell: the games themselves still come from the office PC, so they update instantly.
+
+- **Getting the APK:** GitHub → *Actions* → *Android app* → latest run → download **utrack-apk**.
+  Unzip it into the `apk` folder next to `start.bat` (`apk\utrack.apk` + `apk\version.json`).
+- **Installing:** phones see *Get the Android app* at the bottom of the start page. Android asks
+  once to allow installing from the browser ("unknown apps").
+- **Finding the server:** the app finds the office PC by itself (UDP 8766). If not, type the address shown on the server PC.
+- **Updates:** put a newer build into `apk`. Installed apps offer the update on their next start.
+- Every build is signed with the same key (`android/utrack.keystore`), so updates install over the old version.
 
 ## Admin page
 
@@ -87,6 +120,13 @@ Measures whether the office network is fast enough for real-time games.
 ≤ 0.5% stalled frames. **OK** is playable with smoothing. **BAD** means real-time action games would suffer.
 `bots.bat 15` adds simulated clients (`--lag 30 --jitter 20` simulates a worse network).
 
+## Sound check (calibrating the "same room" sensor)
+
+Start **Sound check** like a game with a few phones that have the Android app.
+Tap **Enable microphone**, then **Chirp from this phone**: the list shows who heard it and how loud (dB).
+Try the same room, the next room and the corridor. Detection needs a level of about 12 dB or more.
+Phone browsers can chirp but cannot listen (browsers only allow the microphone on HTTPS).
+
 ## Troubleshooting
 
 | Symptom | Likely cause |
@@ -96,6 +136,8 @@ Measures whether the office network is fast enough for real-time games.
 | Port already in use | Server already running, or use `start.bat --port 8766` |
 | "Opened in another tab" | The same phone opened the app twice. Use one tab |
 | Network test result "not valid" | Screen turned off or another app was in front |
+| App says "not found automatically" | UDP 8766 blocked: run `firewall-allow.bat` again, or type the address |
+| Nobody hears chirps | Media volume up? Phone cases and pockets muffle it; check the levels in Sound check |
 
 ## For developers
 
@@ -104,13 +146,16 @@ npm install          # all dependencies, incl. TypeScript
 npm start            # server on :8765
 npm test             # unit + integration tests
 npm run check        # type check
+
+cd android && ./gradlew testDebugUnitTest assembleRelease   # Android app (needs the Android SDK)
 ```
 
 | Folder | What |
 |---|---|
 | `src/server` | HTTP + WebSocket server. `play/`: sessions, users, rules, usage store. `hub.ts`/`runner.ts`: network test |
 | `src/client` | Browser code: `app.ts` (phones), `admin.ts`, `probe.ts` + `dash.ts` (network test) |
-| `src/games` | Minigame plugins: `types.ts` is the API, `reflex/` is the example |
+| `src/games` | Minigame plugins: `types.ts` is the API; `reflex/` is the simplest example |
+| `android` | The Android shell app (Java, no extra libraries). `Bridge.java` is what the web app calls |
 | `src/shared` | Protocols, rules logic, statistics: shared by server and browser |
 | `public` | HTML + CSS |
 

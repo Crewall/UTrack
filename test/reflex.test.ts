@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { reflex } from '../src/games/reflex/server.ts';
 import { FLASHES, type ReflexMsg } from '../src/games/reflex/shared.ts';
 import type { GameContext, RoundResult } from '../src/games/types.ts';
+import { NO_CAPS } from '../src/shared/sense.ts';
 
 function fakeCtx() {
   const timers: { at: number; fn: () => void }[] = [];
@@ -21,6 +22,9 @@ function fakeCtx() {
     now: () => now,
     random: () => 0.5,
     endRound: (r) => (result = r),
+    settings: {},
+    stableCode: () => 'ABCD',
+    sense: { caps: () => NO_CAPS, chirp: () => Promise.reject(new Error('unused')) },
   };
   /** Run timers until the next message of the given type was broadcast. */
   const until = (t: ReflexMsg['t']) => {

@@ -51,24 +51,34 @@ Answers the question "is the network suitable?" with real numbers.
 - [x] No per-person view for anyone: the admin sees daily aggregates only, players see their own usage
 - [ ] Tune the defaults after RL testing (cap, windows, warnings)
 
-## Phase 3 — First game: curve battle
-- [ ] Our own take on the "curvy snake with gaps" genre (own name and look)
-- [ ] Phone = left/right controller, PC = big screen (optional per-phone view)
-- [ ] Client-side smoothing, ping shown on screen
+## Phase 3 — First game: Tangle (curve battle)  ✅ *built, needs RL testing*
+- [x] Our own take on the "curvy line with gaps" genre: **Tangle** (own name and look)
+- [x] Server-authoritative simulation, 30 Hz ticks, order-independent collision grid, random trail gaps
+- [x] Phone = left/right controller (hold left/right half), PC/TV = big screen; arrow keys on a PC
+- [x] Client-side smoothing (interpolated between ticks), ping shown in the header
+- [ ] After the network test: 30 Hz or 60 Hz (`TICK_HZ`), and whether own-line prediction is needed
 
-## Phase 4 — Android app (APK) + local updates
-- [ ] Thin APK shell around the same web client (Capacitor)
-- [ ] The office PC serves the newest APK; the app checks the version and offers an update — fully local
-- [ ] Unlocks: keep screen awake, vibration, microphone, optional NFC
+## Phase 4 — Android app (APK) + local updates  ✅ *built and compiled, needs testing on real phones*
+- [x] Thin native shell (plain Java WebView, no extra libraries): all game code still comes from the office PC
+- [x] Finds the server by itself (UDP broadcast on 8766), or by typed address; opens shared game links
+- [x] The office PC serves the newest APK (`apk/` folder); the app checks the version and offers the update. Fully local
+- [x] Unlocks: screen stays awake, vibration, microphone (sound sensor), NFC phone taps
+- [x] Build: GitHub Actions workflow (unit tests + lint + signed APK); the same key signs every build
+- [ ] Install on a few real phones; check the microphone and NFC across different models
 
-## Phase 5 — Closeness detection *(optional)*
-- [ ] Ultrasound chirp prototype: "same room?" detection
-- [ ] Witness detection: who else heard the chirp at the moment of a "kill"
-- [ ] NFC tap as a bonus, on phones that support it
+## Phase 5 — Closeness detection  ✅ *built, needs calibration in the office*
+- [x] Near-ultrasound chirp (17.75–20 kHz) with a Goertzel tone detector (same logic in TypeScript and Java, both tested)
+- [x] Server chirp service for games: who heard it / who did not / who can't listen
+- [x] **Sound check** tool to measure levels in real rooms (not counted as play time)
+- [x] NFC phone-to-phone tap (Android app: tag emulation + reader mode while a game asks for it)
+- [ ] Tune the detection threshold (12 dB) from Sound check results in the real building
 
-## Phase 6 — Real-life social deduction game
-- [ ] Roles, tasks at physical spots, meetings / voting on the phone
-- [ ] Uses the Phase 5 sensors if available, manual fallbacks otherwise
+## Phase 6 — Real-life social deduction game: Moles  ✅ *built, needs RL testing*
+- [x] Roles (about 1 mole per 5 players), tasks at physical spots via printed 4-letter codes
+- [x] Catch = tag in person + victim confirms (or NFC tap); caught phone chirps, nearby players become witnesses
+- [x] Report / emergency meetings, voting on the phone, optional role reveal, time limit
+- [x] Admin-editable game settings (spots, meeting point, timings) and printable spot cards
+- [ ] Balance after the first games (cooldown, meeting length, tasks per player)
 
 ---
 
@@ -79,4 +89,4 @@ Answers the question "is the network suitable?" with real numbers.
 | PC operating system | **Windows** (decided) | ✅ |
 | Lobby | **none**, game = shared link (decided) | ✅ |
 | Default play-time rules | 15 min/day soft, game-time windows off (assumed) | after RL testing |
-| HTTPS (needed later for the mic, wake lock) | APK shell (preferred, avoids it) / self-signed certificate | Phase 4 |
+| HTTPS (needed later for the mic, wake lock) | **APK shell** (decided: avoids certificates) | ✅ |

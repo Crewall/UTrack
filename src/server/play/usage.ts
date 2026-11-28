@@ -68,6 +68,14 @@ export class UsageStore {
     return this.file !== null;
   }
 
+  /** Short code that stays the same across restarts for the same text (printed cards). */
+  stableCode(text: string, alphabet: string, length = 4): string {
+    const d = crypto.createHmac('sha256', this.hmacKey).update('code:' + text).digest();
+    let out = '';
+    for (let i = 0; i < length; i++) out += alphabet[d[i] % alphabet.length];
+    return out;
+  }
+
   /** Pseudonymous key for a device token. */
   userKey(deviceId: string): string {
     return crypto.createHmac('sha256', this.hmacKey).update(deviceId).digest('base64url').slice(0, 16);

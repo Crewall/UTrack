@@ -234,3 +234,80 @@ body.admin h2 { font-size: 17px; margin-top: 28px; }
 .rules legend { color: var(--muted); padding: 0 4px; }
 .rules input[type="number"] { width: 5em; }
 .days { display: flex; gap: 10px; flex-wrap: wrap; }
+
+/* ---- Tangle game ---- */
+.tg { flex: 1; display: flex; flex-direction: column; gap: 8px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.tg-arena { position: relative; flex: 1; min-height: 0; display: flex; justify-content: center; align-items: flex-start; }
+.tg-arena canvas { background: #0d0f11; border-radius: 6px; box-shadow: 0 0 0 2px #2c3035; display: block; }
+.tg-over {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(36px, 12vw, 96px);
+  font-weight: 800;
+  color: #fff;
+  text-shadow: 0 2px 12px #000;
+  pointer-events: none;
+  text-align: center;
+}
+.tg-over small { font-size: 18px; font-weight: 600; margin-top: 8px; }
+.tg-hint { position: absolute; left: 0; right: 0; bottom: 6px; display: flex; justify-content: space-between; padding: 0 12px; color: var(--muted); font-size: 13px; pointer-events: none; }
+.tg-score { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 14px; justify-content: center; }
+.tg-score li { display: flex; align-items: center; gap: 6px; }
+.tg-score li i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.tg-score li.dead span { text-decoration: line-through; opacity: .6; }
+.tg-score li b { font-variant-numeric: tabular-nums; }
+
+/* ---- Sound check ---- */
+.sc { display: flex; flex-direction: column; gap: 12px; }
+.sc h3 { margin: 8px 0 0; font-size: 15px; }
+.sc-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.sc-log li { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.sc-log small { color: var(--muted); }
+
+/* ---- Moles game ---- */
+.ml { display: flex; flex-direction: column; gap: 10px; position: relative; }
+.ml-body { display: flex; flex-direction: column; gap: 12px; }
+.ml h3 { margin: 4px 0 0; font-size: 15px; }
+.ml-head { display: flex; flex-direction: column; gap: 6px; }
+.ml-bar { position: relative; height: 26px; border-radius: 13px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.ml-bar i { position: absolute; inset: 0 auto 0 0; background: var(--good); opacity: .35; }
+.ml-bar span { position: relative; display: block; text-align: center; line-height: 24px; font-size: 13px; font-weight: 600; }
+.ml-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 14px; }
+.ml-meta b { color: var(--fg); font-variant-numeric: tabular-nums; }
+.ml-role { display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 14px; border-radius: 12px; text-align: center; }
+.ml-role b { font-size: 20px; }
+.ml-role.mole { border-color: var(--bad); }
+.ml-role.mole b { color: var(--bad); }
+.ml-role.crew b { color: var(--good); }
+.ml-tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ml-tasks li { display: flex; align-items: center; gap: 8px; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.ml-tasks li.done { color: var(--good); }
+.ml-tasks form { display: flex; gap: 6px; }
+.ml-tasks input { width: 5.5em; text-transform: uppercase; font-family: ui-monospace, Consolas, monospace; letter-spacing: .1em; }
+.ml-pick { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; border: 1px dashed var(--line); border-radius: 10px; }
+.ml-pick p { width: 100%; margin: 0; }
+button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+.ml-confirm { padding: 12px; border: 2px solid var(--bad); border-radius: 12px; display: flex; flex-direction: column; gap: 10px; }
+.ml-meeting { text-align: center; display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.ml-big { font-size: clamp(30px, 10vw, 64px); font-weight: 800; letter-spacing: .04em; }
+.ml-clock { font-size: 32px; font-variant-numeric: tabular-nums; font-weight: 700; }
+.ml-votes { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.ml-votes button { padding: 12px 16px; }
+.ml-chip { padding: 6px 10px; border-radius: 6px; border: 1px solid var(--line); }
+.ml-chip.mine { border-color: var(--accent); }
+.ml-over { text-align: center; padding: 16px; border-radius: 12px; border: 2px solid; }
+.ml-over.crew { border-color: var(--good); color: var(--good); }
+.ml-over.mole { border-color: var(--bad); color: var(--bad); }
+.ml-over p { color: var(--fg); }
+.ml-log { list-style: none; margin: 0; padding: 0; color: var(--muted); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
+.ml-flash { position: sticky; top: 0; z-index: 5; padding: 12px; border-radius: 10px; font-weight: 600; text-align: center; background: var(--panel); border: 2px solid var(--accent); }
+.ml-flash.wrong, .ml-flash.caught { border-color: var(--bad); }
+.ml-flash.task { border-color: var(--good); }
+.ml-flash.meeting, .ml-flash.witness { border-color: var(--warn); }
+.ml-tv { font-size: 20px; }
+.ml-tv .ml-log { font-size: 18px; }
+.rules textarea { width: 100%; max-width: 420px; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }

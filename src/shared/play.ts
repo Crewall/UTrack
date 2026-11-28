@@ -1,7 +1,8 @@
 // Messages of the game frame (WebSocket /play).
 
-import type { GameMeta } from '../games/types.ts';
+import type { GameMeta, SettingDef, SettingValues } from '../games/types.ts';
 import type { Rules, UsageStatus } from './rules.ts';
+import type { SenseCaps } from './sense.ts';
 
 export const PLAY_VERSION = 1;
 
@@ -57,12 +58,13 @@ export interface AdminView {
   /** Anonymous daily aggregates, newest first. */
   days: { date: string; players: number; minutes: number }[];
   privacy: { retentionDays: number; encrypted: boolean };
+  games: { id: string; name: string; settings: SettingDef[]; values: SettingValues; printable: boolean }[];
 }
 
 // ---- client → server -------------------------------------------------------
 
 export type PlayC2S =
-  | { t: 'hello'; v: number; role: 'user'; deviceId: string; name: string }
+  | { t: 'hello'; v: number; role: 'user'; deviceId: string; name: string; caps?: SenseCaps }
   | { t: 'hello'; v: number; role: 'admin'; key: string }
   | { t: 'pong'; seq: number }
   | { t: 'rename'; name: string }
@@ -73,16 +75,21 @@ export type PlayC2S =
   | { t: 'start' }
   | { t: 'end' }
   | { t: 'input'; data: unknown }
+  | { t: 'caps'; caps: SenseCaps }
+  | { t: 'senseResult'; id: string; ok: boolean; heard: boolean; peakDb: number }
+  /** The Android app read another phone's NFC token. */
+  | { t: 'nfc'; token: string }
   // admin
   | { t: 'setRules'; rules: unknown }
-  | { t: 'endSession'; code: string };
+  | { t: 'endSession'; code: string }
+  | { t: 'setGameSettings'; game: string; values: unknown };
 
 // ---- server → client -------------------------------------------------------
 
 export type NoticeLevel = 'info' | 'warn' | 'error';
 
 export type PlayS2C =
-  | { t: 'welcome'; you: { id: string; name: string }; games: GameMeta[]; status: UsageStatus; lobby: LobbyEntry[]; /** LAN address for share links. */ base: string }
+  | { t: 'welcome'; you: { id: string; name: string }; games: GameMeta[]; status: UsageStatus; lobby: LobbyEntry[]; /** LAN address for share links. */ base: string; /** Given to the Android app's NFC tag emulation. */ nfcToken: string }
   | { t: 'ping'; seq: number }
   | { t: 'status'; status: UsageStatus }
   | { t: 'lobby'; lobby: LobbyEntry[] }
@@ -90,6 +97,7 @@ export type PlayS2C =
   | { t: 'session'; session: SessionView }
   | { t: 'gone'; code: string }
   | { t: 'game'; data: unknown }
+  | { t: 'sense'; op: 'listen' | 'emit'; id: string; freq: number; ms: number }
   | { t: 'notice'; level: NoticeLevel; text: string }
   | { t: 'admin'; state: AdminView }
   | { t: 'saved' };

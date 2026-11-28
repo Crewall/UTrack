@@ -7,6 +7,7 @@ import { PLAY_VERSION, type LobbyEntry, type NoticeLevel, type PlayC2S, type Pla
 import type { UsageStatus } from '../shared/rules.ts';
 import { Conn, deviceId, store } from './conn.ts';
 import { VIEWS } from './games.ts';
+import { sense } from './sense.ts';
 import { esc } from './spark.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -235,6 +236,7 @@ function syncView(): void {
         me: inRound.some((m) => m.id === myId) ? myId : null,
         players: inRound.map((m) => ({ id: m.id, name: m.name })),
         send: (data) => conn.send({ t: 'input', data }),
+        sense: { caps: sense.caps, arm: () => sense.arm(), nfcReader: (on) => sense.nfcReader(on) },
       },
       s.snapshot,
     ),
@@ -251,6 +253,7 @@ conn.onMessage = (m) => {
       status = m.status;
       lobby = m.lobby;
       lanBase = m.base;
+      sense.setNfcToken(m.nfcToken);
       const code = routeCode();
       if (code) {
         leftCode = null;
@@ -284,6 +287,12 @@ conn.onMessage = (m) => {
     case 'game':
       view?.view.onMessage(m.data);
       return;
+    case 'sense': {
+      const { id, freq, ms } = m;
+      if (m.op === 'emit') void sense.emit(freq, ms);
+      else void sense.listen(freq, ms).then((r) => conn.send({ t: 'senseResult', id, ...r }));
+      return;
+    }
     case 'notice':
       toast(m.level, m.text);
       return;
@@ -293,7 +302,7 @@ conn.onMessage = (m) => {
 
 conn.onOpen = () => {
   connected = true;
-  conn.send({ t: 'hello', v: PLAY_VERSION, role: 'user', deviceId: deviceId(), name });
+  conn.send({ t: 'hello', v: PLAY_VERSION, role: 'user', deviceId: deviceId(), name, caps: sense.caps });
 };
 conn.onClose = () => {
   connected = false;
@@ -348,12 +357,31 @@ $<HTMLFormElement>('nameForm').addEventListener('submit', (e) => {
   start();
 });
 
+sense.onNfc((token) => conn.send({ t: 'nfc', token }));
+// Browsers start audio only after a tap; any tap in the app unlocks it for chirps.
+document.addEventListener('pointerdown', () => sense.unlockAudio(), { once: true });
+
+/** Offer the Android app (better sensors) when the office PC has one and we are in a browser. */
+function offerApp(): void {
+  if (sense.caps.native) return;
+  fetch('/app/version.json')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((v: { versionName?: string } | null) => {
+      if (!v) return;
+      const el = $('appLink');
+      el.innerHTML = `<a href="/app/utrack.apk">Get the Android app</a> (v${esc(v.versionName ?? '?')}): adds sound and NFC for some games.`;
+      el.hidden = false;
+    })
+    .catch(() => {});
+}
+
 let started = false;
 function start(): void {
   render();
   if (started || !name) return;
   started = true;
   conn.connect();
+  offerApp();
 }
 
 start();

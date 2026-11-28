@@ -15,6 +15,8 @@ export function cleanValue(def: SettingDef, raw: unknown): SettingValues[string]
     }
     case 'bool':
       return typeof raw === 'boolean' ? raw : def.default;
+    case 'choice':
+      return (def.options ?? []).some((o) => o.value === raw) ? (raw as string) : def.default;
     case 'text':
       return typeof raw === 'string' ? raw.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80) : def.default;
     case 'list': {

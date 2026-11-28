@@ -148,3 +148,43 @@ test('own-line prediction matches the server, also right after pressing (simulat
   }
   assert.ok(worst < step * 0.6, `worst error ${(worst / 10).toFixed(2)} units (one step = ${(step / 10).toFixed(2)})`);
 });
+
+test('border jump on the square map: out on the right, in on the left, same direction', () => {
+  const { f, round } = setup([{ id: 'a', name: 'A' }], { wrap: true });
+  const [a] = round.snakes;
+  Object.assign(a, { x: 990, y: 500, a: 0, toggleIn: 1e9 });
+  f.advance(COUNTDOWN_MS + 300);
+  assert.equal(a.alive, true);
+  assert.ok(a.x < 100, `came back on the left (x=${a.x.toFixed(1)})`);
+  assert.equal(a.a, 0);
+  const lines = (round.snapshot() as TangleSnapshot).trails.a;
+  assert.ok(lines.length >= 2, 'trail split at the jump');
+});
+
+test('circle map: the round edge is a wall without border jump', () => {
+  const { f, round } = setup([{ id: 'a', name: 'A' }], { map: 'circle' });
+  const [a] = round.snakes;
+  Object.assign(a, { x: 500, y: 500, a: Math.PI / 4, toggleIn: 1e9 });
+  f.advance(COUNTDOWN_MS + 6000);
+  assert.equal(a.alive, false);
+  assert.ok(Math.hypot(a.x - 500, a.y - 500) < 505, 'never far outside the circle');
+  assert.ok(Math.hypot(a.x - 500, a.y - 500) > 480, 'got out at the round edge, not at a square corner');
+});
+
+test('circle map with border jump: comes back at the opposite point, same direction', () => {
+  const { f, round } = setup([{ id: 'a', name: 'A' }], { map: 'circle', wrap: true });
+  const [a] = round.snakes;
+  Object.assign(a, { x: 495, y: 990, a: Math.PI / 2, toggleIn: 1e9 }); // heading down, near the bottom
+  f.advance(COUNTDOWN_MS + 300);
+  assert.equal(a.alive, true);
+  assert.ok(a.y < 100 && Math.abs(a.x - 505) < 15, `re-entered near the top, opposite (x=${a.x.toFixed(1)} y=${a.y.toFixed(1)})`);
+  assert.equal(a.a, Math.PI / 2);
+});
+
+test('phones split a path at the border the same way', async () => {
+  const { wrapPolylines } = await import('../src/games/tangle/shared.ts');
+  const pieces = wrapPolylines('square', 9950, 5000, [9990, 5000, 10030, 5000, 10070, 5000]);
+  assert.equal(pieces.length, 2);
+  assert.deepEqual(pieces[0], [9950, 5000, 9990, 5000, 10030, 5000]);
+  assert.deepEqual(pieces[1].slice(-2), [70, 5000]);
+});

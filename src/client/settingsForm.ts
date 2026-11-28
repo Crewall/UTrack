@@ -14,6 +14,10 @@ function field(d: SettingDef, value: SettingValues[string], id: string): string 
       return `<label>${esc(d.label)} <input type="number" inputmode="decimal" data-key="${d.key}" value="${Number(value)}" step="${d.step ?? 1}" ${d.min !== undefined ? `min="${d.min}"` : ''} ${d.max !== undefined ? `max="${d.max}"` : ''}></label>${help}`;
     case 'bool':
       return `<label><input type="checkbox" data-key="${d.key}" ${value ? 'checked' : ''}> ${esc(d.label)}</label>${help}`;
+    case 'choice':
+      return `<label>${esc(d.label)} <select data-key="${d.key}">${(d.options ?? [])
+        .map((o) => `<option value="${esc(o.value)}" ${o.value === value ? 'selected' : ''}>${esc(o.label)}</option>`)
+        .join('')}</select></label>${help}`;
     case 'text':
       return `<label>${esc(d.label)} <input type="text" data-key="${d.key}" value="${esc(String(value))}"></label>${help}`;
     case 'list': {
@@ -26,7 +30,7 @@ function field(d: SettingDef, value: SettingValues[string], id: string): string 
 /** Values from a form built with settingFields (the server checks and clamps them). */
 export function readSettings(form: HTMLElement): Record<string, unknown> {
   const values: Record<string, unknown> = {};
-  form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-key]').forEach((el) => {
+  form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('[data-key]').forEach((el) => {
     const k = el.dataset.key!;
     if (el instanceof HTMLInputElement && el.type === 'checkbox') values[k] = el.checked;
     else if (el instanceof HTMLInputElement && el.type === 'number') values[k] = Number(el.value);

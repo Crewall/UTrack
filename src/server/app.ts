@@ -5,6 +5,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -13,6 +14,7 @@ import type { RunResult } from '../shared/report.ts';
 import { toCsv } from '../shared/report.ts';
 import { GAMES } from '../games/registry.ts';
 import type { GameServer, Printable } from '../games/types.ts';
+import { loadOrMakeCertificate } from './cert.ts';
 import { DISCOVERY_PORT, startDiscovery } from './discovery.ts';
 import { Hub } from './hub.ts';
 import { lanAddresses } from './network.ts';
@@ -35,10 +37,14 @@ export interface ServerOptions {
   games?: GameServer[];
   /** UDP port for app auto-discovery; null disables it (tests). */
   discoveryPort?: number | null;
+  /** Optional HTTPS port (browser microphone without the app); null disables it. Default 8443. */
+  httpsPort?: number | null;
 }
 
 export interface RunningServer {
   port: number;
+  /** HTTPS address for phones, or null when HTTPS is off / failed. */
+  httpsUrl: string | null;
   hub: Hub;
   play: PlayHub;
   usage: UsageStore;
@@ -130,7 +136,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   const adminKey = loadAdminKey(opts.dataDir);
 
   let playRef: PlayHub | null = null;
-  const server = http.createServer((req, res) => {
+  const handler: http.RequestListener = (req, res) => {
     const url = new URL(req.url ?? '/', 'http://x');
     const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
     const print = /^\/print\/([a-z0-9-]+)$/.exec(url.pathname);
@@ -184,13 +190,14 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       res.writeHead(200, { ...headers, 'Content-Type': page.type });
       res.end(body);
     });
-  });
+  };
+  const server = http.createServer(handler);
   // Send small packets immediately instead of batching them (Nagle off).
   server.on('connection', (s) => s.setNoDelay(true));
 
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024, perMessageDeflate: false });
   const playWss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false });
-  server.on('upgrade', (req, socket, head) => {
+  const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
     const p = new URL(req.url ?? '/', 'http://x').pathname;
     const target = p === '/play' ? playWss : p === '/ws' ? wss : null;
     if (!target) {
@@ -198,7 +205,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
       return;
     }
     target.handleUpgrade(req, socket, head, (ws) => target.emit('connection', ws, req));
-  });
+  };
+  server.on('upgrade', onUpgrade);
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -216,6 +224,32 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   if (joinUrls.length === 0) {
     joinUrls = otherUrls.length ? [otherUrls[0]] : [toUrl('localhost')];
     otherUrls = otherUrls.slice(1);
+  }
+
+  // Optional HTTPS: same pages and live connections, with a self-made certificate.
+  let secure: https.Server | null = null;
+  let httpsUrl: string | null = null;
+  const httpsPort = opts.httpsPort === undefined ? 8443 : opts.httpsPort;
+  if (httpsPort !== null) {
+    try {
+      const ips = addrs.map((a) => a.address);
+      const tls = opts.dataDir ? loadOrMakeCertificate(path.join(opts.dataDir, 'https'), ips) : (await import('./cert.ts')).makeCertificate(ips);
+      const srv = https.createServer({ key: tls.key, cert: tls.cert }, handler);
+      srv.on('connection', (s: import('node:net').Socket) => s.setNoDelay(true));
+      srv.on('upgrade', onUpgrade);
+      await new Promise<void>((resolve, reject) => {
+        srv.once('error', reject);
+        srv.listen(httpsPort, '0.0.0.0', () => {
+          srv.off('error', reject);
+          resolve();
+        });
+      });
+      secure = srv;
+      const sport = (srv.address() as { port: number }).port;
+      httpsUrl = joinUrls[0].replace(/^http:/, 'https:').replace(/:\d+$/, `:${sport}`);
+    } catch (e) {
+      console.warn(`HTTPS is off (${(e as Error).message}). Everything else works over http.`);
+    }
   }
 
   const hub = new Hub({
@@ -241,7 +275,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     retentionDays: () => rules.get().retentionDays,
   });
   const gameSettings = new GameSettingsStore(dataFile('games.json'));
-  const play = new PlayHub({ adminKey, rules, usage, gameSettings, games: opts.games ?? GAMES, baseUrl: joinUrls[0], otherUrls: [...joinUrls.slice(1), ...otherUrls], now: opts.now });
+  const play = new PlayHub({ adminKey, rules, usage, gameSettings, games: opts.games ?? GAMES, baseUrl: joinUrls[0], httpsUrl, otherUrls: [...joinUrls.slice(1), ...otherUrls], now: opts.now });
   play.attach(playWss);
   playRef = play;
   const discoveryPort = opts.discoveryPort === undefined ? DISCOVERY_PORT : opts.discoveryPort;
@@ -249,6 +283,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   return {
     port,
+    httpsUrl,
     hub,
     play,
     usage,
@@ -265,6 +300,8 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         for (const c of [...wss.clients, ...playWss.clients]) c.terminate();
         wss.close();
         playWss.close();
+        secure?.close();
+        secure?.closeAllConnections();
         server.close(() => resolve());
         server.closeAllConnections();
       }),

@@ -25,8 +25,9 @@ export interface GameMeta {
 export interface SettingDef {
   key: string;
   label: string;
-  /** list = one entry per line. */
-  type: 'number' | 'text' | 'list' | 'bool';
+  /** list = one entry per line; choice = one of `options`. */
+  type: 'number' | 'text' | 'list' | 'bool' | 'choice';
+  options?: { value: string; label: string }[];
   default: number | string | string[] | boolean;
   min?: number;
   max?: number;

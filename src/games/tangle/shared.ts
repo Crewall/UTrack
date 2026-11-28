@@ -17,7 +17,15 @@ export const COLORS = [
   '#4cc9a0', '#f72585', '#9ef01a', '#ffffff', '#e9c46a', '#a0c4ff',
 ];
 
+export type MapShape = 'square' | 'circle';
+const C = ARENA / 2;
+
 export const SETTINGS: SettingDef[] = [
+  {
+    key: 'map', label: 'Map', type: 'choice', default: 'square',
+    options: [{ value: 'square', label: 'Square' }, { value: 'circle', label: 'Circle' }],
+  },
+  { key: 'wrap', label: 'Jump at the border (come back on the opposite side instead of crashing)', type: 'bool', default: false },
   { key: 'speed', label: 'Speed (arena units per second; the arena is 1000 wide)', type: 'number', default: 110, min: 40, max: 300 },
   { key: 'turnRadius', label: 'Turning radius (smaller = sharper turns)', type: 'number', default: 37, min: 12, max: 150 },
   { key: 'width', label: 'Line thickness', type: 'number', default: 7, min: 3, max: 20 },
@@ -29,6 +37,9 @@ export const SETTINGS: SettingDef[] = [
 
 /** Values both sides need to simulate the same movement. */
 export interface TangleConfig {
+  shape: MapShape;
+  /** Border jump instead of wall crash. */
+  wrap: boolean;
   tickHz: number;
   speed: number;
   /** Radians per second. */
@@ -41,6 +52,8 @@ export function configFrom(s: Record<string, unknown>): TangleConfig & { gapEver
   const num = (k: string, d: number) => (typeof s[k] === 'number' && Number.isFinite(s[k]) ? (s[k] as number) : d);
   const speed = num('speed', 110);
   return {
+    shape: s.map === 'circle' ? 'circle' : 'square',
+    wrap: s.wrap === true,
     tickHz: num('tickHz', 30),
     speed,
     turnRate: speed / num('turnRadius', 37),
@@ -49,6 +62,66 @@ export function configFrom(s: Record<string, unknown>): TangleConfig & { gapEver
     gapEverySec: num('gapEverySec', 2.5),
     gapSize: num('gapSize', 30),
   };
+}
+
+/** Is the point inside the field, keeping `margin` away from the border? (arena units) */
+export function insideField(shape: MapShape, x: number, y: number, margin: number): boolean {
+  if (shape === 'circle') return Math.hypot(x - C, y - C) <= C - margin;
+  return x >= margin && y >= margin && x <= ARENA - margin && y <= ARENA - margin;
+}
+
+/**
+ * Border jump: a point that left the field comes back on the opposite side.
+ * Square: the opposite edge. Circle: the point opposite through the centre.
+ * The direction of travel stays the same. (arena units; returns the input when inside)
+ */
+export function wrapPoint(shape: MapShape, x: number, y: number): [number, number] {
+  if (shape === 'circle') {
+    const dx = x - C;
+    const dy = y - C;
+    const d = Math.hypot(dx, dy);
+    if (d <= C) return [x, y];
+    const k = (2 * C - d) / d;
+    return [C - dx * k, C - dy * k];
+  }
+  const m = (v: number) => ((v % ARENA) + ARENA) % ARENA;
+  return [m(x), m(y)];
+}
+
+/**
+ * Splits a path that may leave the field into drawable pieces (x10 units), applying the
+ * border jump. Each jump ends one piece just outside and starts the next just outside
+ * the opposite side, so both ends look continuous.
+ */
+export function wrapPolylines(shape: MapShape, x0: number, y0: number, path: readonly number[]): number[][] {
+  const pts = path.slice();
+  const out: number[][] = [[x0, y0]];
+  let px = x0;
+  let py = y0;
+  for (let i = 0; i < pts.length; i += 2) {
+    const ux = pts[i];
+    const uy = pts[i + 1];
+    const [wx, wy] = wrapPoint(shape, ux / 10, uy / 10).map((v) => v * 10);
+    const cur = out[out.length - 1];
+    if (wx !== ux || wy !== uy) {
+      const dx = ux - px;
+      const dy = uy - py;
+      cur.push(ux, uy);
+      out.push([wx - dx, wy - dy, wx, wy]);
+      // Continue from the wrapped point (later points are relative to it).
+      for (let j = i + 2; j < pts.length; j += 2) {
+        pts[j] += wx - ux;
+        pts[j + 1] += wy - uy;
+      }
+      px = wx;
+      py = wy;
+    } else {
+      cur.push(ux, uy);
+      px = ux;
+      py = uy;
+    }
+  }
+  return out;
 }
 
 /** Flags per player in a tick message. */

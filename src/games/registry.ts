@@ -3,8 +3,9 @@
 
 import { moles } from './moles/server.ts';
 import { reflex } from './reflex/server.ts';
+import { sketch } from './sketch/server.ts';
 import { soundcheck } from './soundcheck/server.ts';
 import { tangle } from './tangle/server.ts';
 import type { GameServer } from './types.ts';
 
-export const GAMES: GameServer[] = [tangle, reflex, moles, soundcheck];
+export const GAMES: GameServer[] = [tangle, sketch, reflex, moles, soundcheck];

@@ -33,6 +33,7 @@ try {
   console.log(`\n${line}\n  Minigames server is running\n${line}`);
   console.log(`  Phones open (same Wi-Fi):\n\n      ${lan}\n`);
   for (const u of s.joinUrls.slice(1)) console.log(`      or ${u}`);
+  if (s.httpsUrl) console.log(`  With microphone (HTTPS):   ${s.httpsUrl}   (phones: Advanced -> Proceed once)`);
   console.log(`  Admin page on this PC:     ${admin}`);
   console.log(`  Admin page elsewhere:      ${lan}/admin?key=${s.adminKey}`);
   console.log(`  Network test (phones):     ${lan}/net`);

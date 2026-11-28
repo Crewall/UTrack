@@ -13,7 +13,7 @@ export function fakeCtx(players: PlayerInfo[], seed = 1, settings: SettingValues
   const caps = new Map<string, SenseCaps>();
   /** Test decides what each chirp returns. */
   let chirpAnswer: (emitter: string, listeners: string[]) => ChirpResult = (_e, ls) =>
-    ({ freq: 18500, emitted: true, heard: [], notHeard: [], unknown: ls, levels: {} });
+    ({ freq: 18500, emitted: true, heard: [], notHeard: [], unknown: ls, why: {}, levels: {} });
   const chirps: { emitter: string; listeners: string[] }[] = [];
   const ctx: GameContext = {
     players,

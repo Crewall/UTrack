@@ -12,7 +12,7 @@ import {
 } from '../../shared/play.ts';
 import { CLOSE_BAD_HELLO, CLOSE_REPLACED, CLOSE_UNAUTHORIZED, cleanName } from '../../shared/protocol.ts';
 import { dayKey, evaluate, type UsageStatus } from '../../shared/rules.ts';
-import { CHIRP_FREQS, CHIRP_MS, EMIT_DELAY_MS, LISTEN_MS, type ChirpResult, type SenseCaps } from '../../shared/sense.ts';
+import { CHIRP_FREQS, CHIRP_MS, EMIT_DELAY_MS, LISTEN_MS, type ChirpResult, type SenseCaps, type UnknownReason } from '../../shared/sense.ts';
 import type { GameSettingsStore } from './gameSettings.ts';
 import type { RulesStore } from './rulesStore.ts';
 import { Session, type SessionHost } from './session.ts';
@@ -48,6 +48,8 @@ export interface PlayHubOptions {
   gameSettings: GameSettingsStore;
   /** LAN address phones use, e.g. http://192.168.1.20:8765 (for share links). */
   baseUrl: string;
+  /** HTTPS address (microphone in browsers), if HTTPS is on. */
+  httpsUrl?: string | null;
   /** Other addresses of this PC (shown on the admin page). */
   otherUrls?: string[];
   /** Clock for rule evaluation (tests can fake it). */
@@ -288,15 +290,26 @@ export class PlayHub {
 
   // ---- proximity chirps ----------------------------------------------------
 
-  /** Emitter plays a chirp; listeners report whether they heard it. Always resolves. */
+  /**
+   * Emitter plays a chirp; listeners report whether they heard it. Always resolves.
+   * The chirp is played even when nobody can listen, so people can at least check the speaker.
+   */
   chirp(emitter: User | null, listeners: User[]): Promise<ChirpResult> {
     const used = new Set([...this.chirps.values()].map((c) => c.result.freq));
     const freq = CHIRP_FREQS.find((f) => !used.has(f)) ?? CHIRP_FREQS[this.chirps.size % CHIRP_FREQS.length];
-    const result: ChirpResult = { freq, emitted: false, heard: [], notHeard: [], unknown: [], levels: {} };
-    const able = listeners.filter((u) => u.connected && u.caps.mic);
-    for (const u of listeners) if (!able.includes(u)) result.unknown.push(u.id);
-    if (!emitter || !emitter.connected || !emitter.caps.speaker || able.length === 0) {
-      result.unknown = listeners.map((u) => u.id);
+    const result: ChirpResult = { freq, emitted: false, heard: [], notHeard: [], unknown: [], why: {}, levels: {} };
+    const miss = (r: ChirpResult, id: string, why: UnknownReason) => {
+      r.unknown.push(id);
+      r.why[id] = why;
+    };
+    const able: User[] = [];
+    for (const u of listeners) {
+      if (!u.connected) miss(result, u.id, 'offline');
+      else if (!u.caps.mic) miss(result, u.id, 'no-mic');
+      else able.push(u);
+    }
+    if (!emitter || !emitter.connected || !emitter.caps.speaker) {
+      for (const u of able) miss(result, u.id, 'no-answer');
       return Promise.resolve(result);
     }
     const id = crypto.randomBytes(6).toString('hex');
@@ -306,7 +319,7 @@ export class PlayHub {
         if (!p) return;
         this.chirps.delete(id);
         clearTimeout(p.timer);
-        for (const uid of p.waiting) p.result.unknown.push(uid);
+        for (const uid of p.waiting) miss(p.result, uid, 'no-answer');
         p.waiting.clear();
         resolve(p.result);
       };
@@ -314,7 +327,8 @@ export class PlayHub {
         result,
         waiting: new Set(able.map((u) => u.id)),
         done: finish,
-        timer: setTimeout(finish, LISTEN_MS + SENSE_GRACE_MS),
+        // Nobody to wait for: finish right after the chirp was played.
+        timer: setTimeout(finish, able.length ? LISTEN_MS + SENSE_GRACE_MS : EMIT_DELAY_MS + CHIRP_MS + 100),
       });
       for (const u of able) u.send({ t: 'sense', op: 'listen', id, freq, ms: LISTEN_MS });
       setTimeout(() => {
@@ -328,8 +342,10 @@ export class PlayHub {
   private onSenseResult(user: User, msg: Extract<PlayC2S, { t: 'senseResult' }>): void {
     const p = this.chirps.get(String(msg.id));
     if (!p || !p.waiting.delete(user.id)) return;
-    if (!msg.ok) p.result.unknown.push(user.id);
-    else {
+    if (!msg.ok) {
+      p.result.unknown.push(user.id);
+      p.result.why[user.id] = 'mic-failed';
+    } else {
       (msg.heard ? p.result.heard : p.result.notHeard).push(user.id);
       p.result.levels[user.id] = Math.round(Number(msg.peakDb) || 0);
     }
@@ -448,7 +464,7 @@ export class PlayHub {
   private adminView(): AdminView {
     const rules = this.opts.rules.get();
     return {
-      urls: { phones: this.opts.baseUrl, other: this.opts.otherUrls ?? [] },
+      urls: { phones: this.opts.baseUrl, https: this.opts.httpsUrl ?? null, other: this.opts.otherUrls ?? [] },
       rules,
       online: [...this.users.values()].filter((u) => u.connected).length,
       sessions: [...this.sessions.values()].map((s) => ({

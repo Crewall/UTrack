@@ -1,6 +1,6 @@
 import type { GameContext, GameRound, GameServer } from '../types.ts';
 import {
-  ARENA, COLORS, COUNTDOWN_MS, F_ALIVE, F_DRAW, MAX_PLAYERS, OVER_MS, SETTINGS, configFrom,
+  ARENA, COLORS, COUNTDOWN_MS, F_ALIVE, F_DRAW, MAX_PLAYERS, OVER_MS, SETTINGS, configFrom, insideField, wrapPoint,
   type TangleInput, type TangleMsg, type TangleSnapshot,
 } from './shared.ts';
 
@@ -68,8 +68,16 @@ export class TangleRound implements GameRound {
       let x = 0;
       let y = 0;
       for (let tries = 0; tries < 50; tries++) {
-        x = 150 + rnd() * (ARENA - 300);
-        y = 150 + rnd() * (ARENA - 300);
+        if (this.cfg.shape === 'circle') {
+          // Somewhere in the inner part of the circle.
+          const r = Math.sqrt(rnd()) * ARENA * 0.31;
+          const phi = rnd() * Math.PI * 2;
+          x = ARENA / 2 + Math.cos(phi) * r;
+          y = ARENA / 2 + Math.sin(phi) * r;
+        } else {
+          x = 150 + rnd() * (ARENA - 300);
+          y = 150 + rnd() * (ARENA - 300);
+        }
         if (placed.every((s) => Math.hypot(s.x - x, s.y - y) > 140)) break;
       }
       // Face roughly towards the centre so nobody starts into a wall.
@@ -119,16 +127,26 @@ export class TangleRound implements GameRound {
       s.a += s.turn * this.TURN;
       const ox = s.x;
       const oy = s.y;
-      s.x += Math.cos(s.a) * this.STEP;
-      s.y += Math.sin(s.a) * this.STEP;
+      const dx = Math.cos(s.a) * this.STEP;
+      const dy = Math.sin(s.a) * this.STEP;
+      const nx = ox + dx;
+      const ny = oy + dy;
+      // Border jump: continue on the opposite side with the same direction.
+      const jump = this.cfg.wrap && !insideField(this.cfg.shape, nx, ny, 0);
+      [s.x, s.y] = jump ? wrapPoint(this.cfg.shape, nx, ny) : [nx, ny];
       const wasDrawing = s.drawing;
       if (--s.toggleIn <= 0) {
         s.drawing = !s.drawing;
         s.toggleIn = s.drawing ? this.nextGapIn() : this.gapTicks;
       }
-      const cells = this.cellsAlong(ox, oy, s.x, s.y);
+      const cells = this.cellsAlong(ox, oy, nx, ny);
       if (s.drawing) {
-        if (!wasDrawing) s.trail.push([i10(ox), i10(oy)]);
+        if (!wasDrawing) s.trail.push([i10(s.x - dx), i10(s.y - dy)]);
+        else if (jump) {
+          // Same as the phones draw it: run out past the edge, come in from past the other edge.
+          s.trail[s.trail.length - 1].push(i10(nx), i10(ny));
+          s.trail.push([i10(s.x - dx), i10(s.y - dy)]);
+        }
         s.trail[s.trail.length - 1].push(i10(s.x), i10(s.y));
       }
       moved.push({ s, cells });
@@ -175,8 +193,9 @@ export class TangleRound implements GameRound {
     const R = this.R;
     const set = new Set<number>();
     for (let i = 1; i <= n; i++) {
-      const x = x0 + ((x1 - x0) * i) / n;
-      const y = y0 + ((y1 - y0) * i) / n;
+      let x = x0 + ((x1 - x0) * i) / n;
+      let y = y0 + ((y1 - y0) * i) / n;
+      if (this.cfg.wrap) [x, y] = wrapPoint(this.cfg.shape, x, y);
       const cx0 = Math.floor((x - R) / CELL);
       const cx1 = Math.floor((x + R) / CELL);
       const cy0 = Math.floor((y - R) / CELL);
@@ -191,8 +210,7 @@ export class TangleRound implements GameRound {
   }
 
   private hits(s: Snake, cells: number[]): boolean {
-    const R = this.R;
-    if (s.x < R || s.y < R || s.x > ARENA - R || s.y > ARENA - R) return true;
+    if (!this.cfg.wrap && !insideField(this.cfg.shape, s.x, s.y, this.R)) return true;
     for (const c of cells) {
       const o = this.owner[c];
       if (o === 0) continue;
@@ -233,7 +251,10 @@ export class TangleRound implements GameRound {
     for (const s of this.snakes) trails[s.id] = s.trail;
     return {
       stage: this.stage,
-      cfg: { tickHz: this.cfg.tickHz, speed: this.cfg.speed, turnRate: this.cfg.turnRate, width: this.cfg.width, netStats: this.cfg.netStats },
+      cfg: {
+        shape: this.cfg.shape, wrap: this.cfg.wrap, tickHz: this.cfg.tickHz, speed: this.cfg.speed,
+        turnRate: this.cfg.turnRate, width: this.cfg.width, netStats: this.cfg.netStats,
+      },
       countdownLeftMs: Math.max(0, Math.round(this.startAt - this.ctx.now())),
       tick: this.tick,
       players: this.snakes.map((s) => ({

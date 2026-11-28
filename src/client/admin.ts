@@ -97,7 +97,7 @@ function field(d: SettingDef, value: SettingValues[string]): string {
   const help = d.help ? `<span class="muted small">${esc(d.help)}</span>` : '';
   switch (d.type) {
     case 'number':
-      return `<label>${esc(d.label)} <input type="number" data-key="${d.key}" value="${Number(value)}" ${d.min !== undefined ? `min="${d.min}"` : ''} ${d.max !== undefined ? `max="${d.max}"` : ''}></label>${help}`;
+      return `<label>${esc(d.label)} <input type="number" data-key="${d.key}" value="${Number(value)}" step="${d.step ?? 1}" ${d.min !== undefined ? `min="${d.min}"` : ''} ${d.max !== undefined ? `max="${d.max}"` : ''}></label>${help}`;
     case 'bool':
       return `<label><input type="checkbox" data-key="${d.key}" ${value ? 'checked' : ''}> ${esc(d.label)}</label>${help}`;
     case 'text':

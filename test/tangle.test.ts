@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { TangleRound } from '../src/games/tangle/server.ts';
-import { COUNTDOWN_MS, TICK_HZ, type TangleSnapshot } from '../src/games/tangle/shared.ts';
+import { COUNTDOWN_MS, STRIDE, extrapolate, type TangleSnapshot } from '../src/games/tangle/shared.ts';
+
+const TICK_HZ = 30; // default setting
 import { fakeCtx } from './helpers/fakeCtx.ts';
 
 const two = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
 
-function setup(players = two) {
-  const f = fakeCtx(players, 7);
+function setup(players = two, settings: Record<string, unknown> = {}) {
+  const f = fakeCtx(players, 7, settings as never);
   const round = new TangleRound(f.ctx);
   return { f, round };
 }
@@ -19,7 +21,7 @@ test('countdown, then the snakes move and broadcast ticks', () => {
   assert.equal(round.stage, 'play');
   const ticks = f.msgs('tk');
   assert.ok(ticks.length >= TICK_HZ - 1, `ticks: ${ticks.length}`);
-  assert.equal(ticks[0].s.length, 2 * 3);
+  assert.equal(ticks[0].s.length, 2 * STRIDE);
 });
 
 test('driving into the wall knocks you out; the other scores and wins', () => {
@@ -73,4 +75,76 @@ test('snapshot carries trails for (re)joining viewers', () => {
   const s = round.snapshot() as TangleSnapshot;
   assert.equal(s.players.length, 2);
   assert.ok(s.trails.a[0].length > 10);
+});
+
+test('admin settings change speed, update rate and gaps', () => {
+  const { f, round } = setup([{ id: 'a', name: 'A' }], { speed: 200, tickHz: 60, gapEverySec: 0.5, gapSize: 50 });
+  const [a] = round.snakes;
+  Object.assign(a, { x: 100, y: 500, a: 0 });
+  f.advance(COUNTDOWN_MS + 1000);
+  assert.ok(Math.abs(a.x - 300) < 8, `moved 200 units in 1 s at 60 Hz (x=${a.x})`);
+  assert.ok(round.tick >= 59 && round.tick <= 61, `ticks: ${round.tick}`);
+  const snap = round.snapshot() as TangleSnapshot;
+  assert.equal(snap.cfg.tickHz, 60);
+  assert.ok(snap.trails.a.length >= 2, 'gaps split the trail');
+});
+
+test('ticks carry heading and the last steering message received (for the phone ping)', () => {
+  const { f, round } = setup();
+  f.advance(COUNTDOWN_MS);
+  round.onInput('a', { turn: 1, seq: 41 });
+  round.onInput('a', { turn: 0, seq: 40 }); // older than what we have: ignored
+  f.advance(100);
+  const tk = f.msgs('tk').at(-1);
+  assert.equal(tk.s.length, 2 * STRIDE);
+  assert.equal(tk.s[4], 41, 'ack of player a');
+  assert.equal(round.snakes[0].turn, 1);
+  assert.equal(tk.s[3], Math.round(round.snakes[0].a * 1000), 'heading in milliradians');
+});
+
+test('extrapolation used by the phones matches the server movement', () => {
+  const { f, round } = setup([{ id: 'a', name: 'A' }]);
+  const [a] = round.snakes;
+  Object.assign(a, { x: 300, y: 500, a: 0, turn: 1, toggleIn: 1e9 });
+  f.advance(COUNTDOWN_MS);
+  const start = { x: a.x * 10, y: a.y * 10, a: a.a };
+  f.advance(10 * (1000 / TICK_HZ));
+  const pts = extrapolate(start.x, start.y, start.a, 3.0 * (110 / 37) / 3.0 / TICK_HZ, (110 / TICK_HZ) * 10, round.tick);
+  const ex = pts[pts.length - 2] / 10;
+  const ey = pts[pts.length - 1] / 10;
+  assert.ok(Math.hypot(ex - a.x, ey - a.y) < 0.5, `predicted (${ex.toFixed(1)}, ${ey.toFixed(1)}) vs server (${a.x.toFixed(1)}, ${a.y.toFixed(1)})`);
+});
+
+test('own-line prediction matches the server, also right after pressing (simulated 60 ms each way)', async () => {
+  const { predictOwn } = await import('../src/games/tangle/shared.ts');
+  const tickMs = 1000 / TICK_HZ;
+  const step = (110 / TICK_HZ) * 10;
+  const tpt = 110 / 37 / TICK_HZ;
+  const ONE_WAY = 60;
+  // Phone steering timeline (phone clock = server clock here): straight, right at 500 ms, straight at 900 ms.
+  const presses = [{ t: 0, turn: 0 }, { t: 500, turn: 1 }, { t: 900, turn: 0 }];
+  const turnAt = (t: number) => presses.filter((p) => p.t <= t).at(-1)?.turn ?? 0;
+  // Server: applies the steering it has received (sent ONE_WAY earlier) at each tick.
+  const states: { x: number; y: number; a: number }[] = [{ x: 3000, y: 5000, a: 0 }];
+  for (let n = 1; n <= 60; n++) {
+    const prev = states[n - 1];
+    const a = prev.a + turnAt(n * tickMs - ONE_WAY) * tpt;
+    states.push({ x: prev.x + Math.cos(a) * step, y: prev.y + Math.sin(a) * step, a });
+  }
+  let worst = 0;
+  for (let now = 300; now <= 1500; now += 7) {
+    // Newest tick the phone has: sent at n*tickMs, arrives ONE_WAY later.
+    const n = Math.floor((now - ONE_WAY) / tickMs);
+    const s = states[n];
+    const pts = predictOwn(s.x, s.y, s.a, turnAt, n * tickMs + ONE_WAY, now, 2 * ONE_WAY, tickMs, step, tpt);
+    // Truth: where the server will be when an input sent now arrives (now + ONE_WAY).
+    const tt = (now + ONE_WAY) / tickMs;
+    const lo = states[Math.floor(tt)];
+    const hi = states[Math.ceil(tt)];
+    const f = tt - Math.floor(tt);
+    const tx = lo.x + (hi.x - lo.x) * f;
+    const ty = lo.y + (hi.y - lo.y) * f;
+    worst = Math.max(worst, Math.hypot(pts[pts.length - 2] - tx, pts[pts.length - 1] - ty));
+  }
+  assert.ok(worst < step * 0.6, `worst error ${(worst / 10).toFixed(2)} units (one step = ${(step / 10).toFixed(2)})`);
 });

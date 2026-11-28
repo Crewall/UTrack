@@ -1,5 +1,5 @@
 import type { ViewFactory } from '../types.ts';
-import { FALSE_START_POINTS, type FlashTimes, type ReflexMsg, type ReflexSnapshot } from './shared.ts';
+import type { FlashTimes, ReflexMsg, ReflexSnapshot } from './shared.ts';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -99,7 +99,7 @@ export const reflexView: ViewFactory = (ctx, raw) => {
           for (const t of m.times) totals[t.id] = (totals[t.id] ?? 0) + t.points;
           if (ctx.me) {
             const own = m.times.find((t) => t.id === ctx.me);
-            if (own?.early) mine = `False start ${FALSE_START_POINTS}`;
+            if (own?.early) mine = own.points < 0 ? `False start ${own.points}` : 'False start';
             else if (own?.ms != null) mine = `${own.ms} ms`;
             else mine = 'Missed';
           }

@@ -59,6 +59,8 @@ export class Peer {
   visible = true;
   lastSeen = Date.now();
   lastInput = 0;
+  /** Last keep-awake message (ms epoch). */
+  awakeAt = 0;
   step: StepSamples | null = null;
   readonly liveRtt = new Ring(150);
   readonly pending = new Map<number, { sentAt: number; stepId: number }>();

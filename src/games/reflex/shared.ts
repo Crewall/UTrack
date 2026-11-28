@@ -2,6 +2,7 @@
 // Reaction time is measured on the phone itself (from showing "TAP" to the touch),
 // so network delay does not decide who wins.
 
+/** Defaults; the admin can change them (see SETTINGS in server.ts). */
 export const FLASHES = 5;
 /** Points for 1st, 2nd, 3rd... fastest valid tap of a flash. */
 export const PLACE_POINTS = [5, 3, 2, 1];

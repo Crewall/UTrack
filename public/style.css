@@ -311,3 +311,6 @@ button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
 .ml-tv { font-size: 20px; }
 .ml-tv .ml-log { font-size: 18px; }
 .rules textarea { width: 100%; max-width: 420px; font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.tg-net { position: absolute; top: 4px; left: 0; right: 0; text-align: center; font-size: 12px; color: #9aa0a6; pointer-events: none; font-variant-numeric: tabular-nums; }
+.awake { display: flex; flex-direction: column; align-items: center; gap: 4px; max-width: 320px; text-align: center; }
+.awake span { font-size: 16px; }

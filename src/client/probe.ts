@@ -140,6 +140,12 @@ function start(): void {
     conn.send({ t: 'rename', name: n });
   });
   setInterval(renderStatus, 500);
+  // Optional filler traffic: shows how much of the ping is the phone's Wi-Fi power saving.
+  let awakeTimer = 0;
+  $<HTMLInputElement>('awake').addEventListener('change', (e) => {
+    clearInterval(awakeTimer);
+    if ((e.target as HTMLInputElement).checked) awakeTimer = window.setInterval(() => conn.send({ t: 'awake' }), 50);
+  });
   requestAnimationFrame(drawDot);
 }
 

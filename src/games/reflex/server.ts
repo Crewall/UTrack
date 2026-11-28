@@ -1,14 +1,45 @@
-import type { GameContext, GameRound, GameServer } from '../types.ts';
+import type { GameContext, GameRound, GameServer, SettingDef } from '../types.ts';
 import {
   FALSE_START_POINTS, FLASHES, MIN_HUMAN_MS, PLACE_POINTS,
   type FlashTimes, type ReflexInput, type ReflexMsg, type ReflexSnapshot,
 } from './shared.ts';
 
 const INTRO_MS = 2000;
-const MIN_WAIT_MS = 1500;
-const MAX_WAIT_MS = 5000;
+
+const SETTINGS: SettingDef[] = [
+  { key: 'flashes', label: 'Flashes per round', type: 'number', default: FLASHES, min: 1, max: 20 },
+  { key: 'placePoints', label: 'Points for 1st, 2nd, 3rd… fastest (comma separated)', type: 'text', default: PLACE_POINTS.join(', ') },
+  { key: 'falseStartPenalty', label: 'Penalty for tapping too early (points)', type: 'number', default: -FALSE_START_POINTS, min: 0, max: 20 },
+  { key: 'minWaitSec', label: 'Shortest wait before the flash (seconds)', type: 'number', default: 1.5, min: 0.5, max: 10, step: 0.5 },
+  { key: 'maxWaitSec', label: 'Longest wait before the flash (seconds)', type: 'number', default: 5, min: 1, max: 15, step: 0.5 },
+  { key: 'tapWindowSec', label: 'Time to tap after the flash (seconds)', type: 'number', default: 3, min: 1, max: 10, step: 0.5 },
+];
+
+interface ReflexConfig {
+  flashes: number;
+  placePoints: number[];
+  penalty: number;
+  minWaitMs: number;
+  maxWaitMs: number;
+  tapWindowMs: number;
+}
+
+function configFrom(s: Record<string, unknown>): ReflexConfig {
+  const num = (k: string, d: number) => (typeof s[k] === 'number' && Number.isFinite(s[k]) ? (s[k] as number) : d);
+  // "5, 3, 2, 1" -> [5, 3, 2, 1]; anything unreadable falls back to the defaults.
+  const pts = String(s.placePoints ?? '').split(/[,; ]+/).filter(Boolean).map(Number).filter(Number.isFinite);
+  const placePoints = pts.length ? pts.map((n) => Math.round(n)) : PLACE_POINTS;
+  const minWait = num('minWaitSec', 1.5);
+  return {
+    flashes: num('flashes', FLASHES),
+    placePoints,
+    penalty: num('falseStartPenalty', -FALSE_START_POINTS),
+    minWaitMs: minWait * 1000,
+    maxWaitMs: Math.max(minWait, num('maxWaitSec', 5)) * 1000,
+    tapWindowMs: num('tapWindowSec', 3) * 1000,
+  };
+}
 /** How long after "go" taps are accepted. */
-const TAP_WINDOW_MS = 3000;
 const RESULT_MS = 2800;
 
 class ReflexRound implements GameRound {
@@ -21,9 +52,11 @@ class ReflexRound implements GameRound {
   private taps = new Map<string, { ms: number | null; early: boolean }>();
   private last: FlashTimes[] | null = null;
   private closed = false;
+  private readonly cfg: ReflexConfig;
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
+    this.cfg = configFrom(ctx.settings);
     for (const p of ctx.players) {
       this.totals[p.id] = 0;
       this.msSum[p.id] = 0;
@@ -37,13 +70,13 @@ class ReflexRound implements GameRound {
   }
 
   private next(): void {
-    if (this.flash >= FLASHES) return this.finish();
+    if (this.flash >= this.cfg.flashes) return this.finish();
     this.flash++;
     this.stage = 'wait';
     this.taps = new Map();
     this.closed = false;
     this.send({ t: 'wait', flash: this.flash });
-    const delay = MIN_WAIT_MS + this.ctx.random() * (MAX_WAIT_MS - MIN_WAIT_MS);
+    const delay = this.cfg.minWaitMs + this.ctx.random() * (this.cfg.maxWaitMs - this.cfg.minWaitMs);
     this.ctx.setTimeout(() => this.go(), delay);
   }
 
@@ -51,7 +84,7 @@ class ReflexRound implements GameRound {
     this.stage = 'go';
     this.send({ t: 'go', flash: this.flash });
     const flash = this.flash;
-    this.ctx.setTimeout(() => this.close(flash), TAP_WINDOW_MS);
+    this.ctx.setTimeout(() => this.close(flash), this.cfg.tapWindowMs);
     this.closeIfAllDone();
   }
 
@@ -85,7 +118,7 @@ class ReflexRound implements GameRound {
     const times: FlashTimes[] = this.ctx.players.map((p) => {
       const t = this.taps.get(p.id);
       const place = valid.findIndex(([id]) => id === p.id);
-      const points = t?.early ? FALSE_START_POINTS : place >= 0 ? (PLACE_POINTS[place] ?? 0) : 0;
+      const points = t?.early ? -this.cfg.penalty : place >= 0 ? (this.cfg.placePoints[place] ?? 0) : 0;
       this.totals[p.id] += points;
       if (place >= 0) {
         this.msSum[p.id] += t!.ms!;
@@ -116,7 +149,7 @@ class ReflexRound implements GameRound {
   snapshot(): ReflexSnapshot {
     return {
       flash: this.flash,
-      of: FLASHES,
+      of: this.cfg.flashes,
       stage: this.stage,
       totals: { ...this.totals },
       tapped: [...this.taps.keys()],
@@ -132,6 +165,7 @@ export const reflex: GameServer = {
     tagline: 'Tap when it flashes. Fastest wins.',
     minPlayers: 1,
     maxPlayers: 16,
+    settings: SETTINGS,
   },
   startRound: (ctx) => new ReflexRound(ctx),
 };

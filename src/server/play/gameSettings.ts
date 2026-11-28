@@ -9,7 +9,9 @@ export function cleanValue(def: SettingDef, raw: unknown): SettingValues[string]
     case 'number': {
       const n = Number(raw);
       if (!Number.isFinite(n)) return def.default;
-      return Math.min(def.max ?? Infinity, Math.max(def.min ?? -Infinity, Math.round(n)));
+      const step = def.step ?? 1;
+      const rounded = Math.round(Math.round(n / step) * step * 1000) / 1000;
+      return Math.min(def.max ?? Infinity, Math.max(def.min ?? -Infinity, rounded));
     }
     case 'bool':
       return typeof raw === 'boolean' ? raw : def.default;

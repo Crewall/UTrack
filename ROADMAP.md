@@ -6,33 +6,35 @@
 
 ```
 [ Dedicated office PC ]  Node.js + TypeScript server
-   - authoritative game loop, lobby, rules, time tracking
+   - authoritative game loop, rules, time tracking
    - serves the web client itself (no internet needed)
         ↕ WebSocket over LAN
 [ Phones ]     web client in the browser → later wrapped as an APK
 [ PC browser ] spectator / shared-screen view + admin panel
 ```
 
-- Joining: a link (pasted into a chat app) or a QR code, e.g. `http://192.168.x.x:8080`
+- **Minimalistic**: no lobby, no big menus. Starting a game = a link shared in the chat app
+- Joining: open the link (e.g. `http://192.168.x.x:8765`), type a name once, play
 - Android-first, but the web client also works on iPhones
 - No cloud, no internet dependency, at runtime or for updates
 
 ---
 
-## Phase 0 — Network test kit  *(build now, before the office test)*
+## Phase 0 — Network test kit  ✅ *built, waiting for the office test*
 Answers the question "is the network suitable?" with real numbers.
-- [ ] Minimal server + join page (nickname, connect)
-- [ ] Latency probe: RTT, jitter, p50/p95/p99, spike counter, live graph per device
-- [ ] Game-traffic simulation: send/receive at 30 / 60 Hz, as a real game would
-- [ ] Simulated bots, to stress-test 15+ clients from a single PC
-- [ ] Dashboard on the PC: all devices at once, export results (JSON/CSV)
-- [ ] Pass/fail verdict, e.g. p95 RTT < 50 ms, no stalls > 200 ms
-- [ ] Test checklist: guest vs. corporate Wi-Fi, PC firewall rule, many phones at once
+- [x] Minimal server + join page (nickname, connect, auto-reconnect)
+- [x] Latency probe: RTT, jitter, p50/p95/p99, spike counter, live graph per device
+- [x] Game-traffic simulation: send/receive at 30 / 60 Hz, as a real game would
+- [x] Simulated bots, to stress-test 15+ clients (optional artificial lag/jitter)
+- [x] Dashboard on the PC: all devices at once, export results (JSON/CSV, also auto-saved)
+- [x] Verdict per device and overall: GOOD / OK / BAD with reasons
+- [x] Windows: start.bat, firewall-allow.bat, test checklist in the README
+- [ ] **Run the test in the office** → decide on tick rate and smoothing for Phase 3
 
 ## Phase 1 — Core frame
-- [ ] Identity: nickname + device token (no passwords)
-- [ ] Lobby / rooms, ready-up, host controls
-- [ ] Reconnect handling (Wi-Fi drops, screen lock)
+- [ ] Identity: nickname + device token (no passwords) — *basics exist in Phase 0*
+- [ ] Game sessions by link: whoever starts a game gets a link to paste into the chat; no lobby screen
+- [ ] Reconnect handling (Wi-Fi drops, screen lock) — rejoin the running game seamlessly
 - [ ] Spectator mode (PC browser = shared screen)
 - [ ] Minigame plugin API (`onJoin / onInput / tick / render`) — new games plug in
 - [ ] Admin panel (local, password-protected)
@@ -68,6 +70,7 @@ Answers the question "is the network suitable?" with real numbers.
 ## Open decisions
 | Topic | Options | When |
 |---|---|---|
-| Which Wi-Fi do phones + PC share? | guest / corporate (they must be on the same one) | Phase 0 test |
-| PC operating system | Windows / Linux (affects the start script + firewall) | before Phase 0 test |
+| Same network for phones + PC | assumed yes, until the test proves otherwise | Phase 0 test |
+| PC operating system | **Windows** (decided) | ✅ |
+| Lobby | **none**, game = shared link (decided) | ✅ |
 | HTTPS (needed later for the mic, wake lock) | APK shell (preferred, avoids it) / self-signed certificate | Phase 4 |

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Net test dashboard</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="dash">
+<header>
+  <div class="joinrow"><span class="label">Join link</span> <code id="join">…</code> <button id="copy" type="button">Copy</button></div>
+  <div id="other" class="muted small"></div>
+</header>
+<section class="controls">
+  <select id="preset" aria-label="Test preset"></select>
+  <button id="start" type="button" class="primary">Start test</button>
+  <button id="stop" type="button" hidden>Stop</button>
+  <span id="test" class="muted"></span>
+  <span class="spacer"></span>
+  <label class="small"><input type="checkbox" id="bots" checked> show bots</label>
+  <button id="forget" type="button" class="small" title="Remove devices that are offline">Clear offline</button>
+</section>
+<div class="tablewrap">
+<table id="peers">
+  <thead><tr>
+    <th>Device</th><th>Link</th><th class="n">Ping</th><th class="n">p95</th><th class="n">max</th>
+    <th class="n">jitter</th><th class="n">&gt;100&nbsp;ms</th><th>last 60 pings</th><th>Test</th>
+  </tr></thead>
+  <tbody></tbody>
+</table>
+</div>
+<p id="empty" class="muted">No devices yet. Send the join link to the phones.</p>
+<section id="results" hidden>
+  <div class="reshead">
+    <h2>Result</h2><span id="overall" class="verdict"></span><span id="rid" class="muted small"></span>
+    <span class="spacer"></span>
+    <button id="json" type="button">Export JSON</button><button id="csv" type="button">Export CSV</button>
+  </div>
+  <div id="steps"></div>
+</section>
+<footer id="server" class="muted small"></footer>
+<div id="banner" class="banner" hidden></div>
+<script type="module" src="/dash.js"></script>
+</body>
+</html>

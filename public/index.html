@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Net probe</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="probe">
+<form id="join" class="join" hidden>
+  <input id="name" maxlength="24" placeholder="Your name" autocomplete="nickname" required>
+  <button type="submit">Join</button>
+</form>
+<main id="main" class="probe-main" hidden>
+  <button id="who" class="who" type="button" title="Tap to rename"></button>
+  <div class="big"><span id="now">–</span><small>ms</small></div>
+  <div id="sub" class="sub">&nbsp;</div>
+  <canvas id="spark" class="spark"></canvas>
+  <canvas id="dot" class="dot" hidden></canvas>
+  <div id="status" class="status"></div>
+  <div id="result" class="result" hidden></div>
+</main>
+<script type="module" src="/probe.js"></script>
+</body>
+</html>

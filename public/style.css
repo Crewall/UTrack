@@ -1,0 +1,127 @@
+:root {
+  --bg: #111315;
+  --panel: #1a1d20;
+  --fg: #e8e8e6;
+  --muted: #8b9096;
+  --line: #2c3035;
+  --accent: #6cb4ff;
+  --good: #4cc38a;
+  --warn: #e5b53a;
+  --bad: #ef5f5f;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f6f4;
+    --panel: #ffffff;
+    --fg: #1b1d1f;
+    --muted: #6b7076;
+    --line: #dcdcd8;
+    --accent: #1f6fd1;
+    --good: #1c8a55;
+    --warn: #a87500;
+    --bad: #c93535;
+    color-scheme: light;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+button, input, select {
+  font: inherit;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 12px;
+}
+button { cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+code { font-family: ui-monospace, Consolas, monospace; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.good { color: var(--good); }
+.ok, .warn { color: var(--warn); }
+.bad { color: var(--bad); }
+.tag {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid currentColor;
+}
+.tag.invalid, .tag.nodata { color: var(--muted); }
+
+/* ---- phone page ---- */
+body.probe { min-height: 100vh; display: flex; justify-content: center; }
+.join { margin: 30vh 16px 0; display: flex; gap: 8px; width: 100%; max-width: 360px; height: 44px; }
+.join input { flex: 1; min-width: 0; }
+.probe-main {
+  width: 100%;
+  max-width: 420px;
+  padding: max(16px, env(safe-area-inset-top)) 16px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.who { background: none; border: none; color: var(--muted); padding: 4px; }
+.big { font-variant-numeric: tabular-nums; margin-top: 4vh; }
+.big span { font-size: 88px; font-weight: 300; line-height: 1; }
+.big small { font-size: 20px; color: var(--muted); margin-left: 6px; }
+.sub { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.probe .spark { width: 100%; height: 48px; }
+.dot { width: 160px; height: 160px; }
+.status { text-align: center; color: var(--muted); font-size: 14px; min-height: 3em; }
+.status b { color: var(--fg); }
+.result { width: 100%; border-top: 1px solid var(--line); padding-top: 12px; }
+.result .verdict { text-align: center; font-size: 32px; font-weight: 700; margin-bottom: 8px; }
+.result .line { margin: 6px 0; }
+.result .line > span { font-weight: 600; margin-right: 6px; }
+.result small { display: block; color: var(--muted); }
+
+/* ---- dashboard ---- */
+body.dash { padding: 16px; max-width: 1200px; margin: 0 auto; }
+header { margin-bottom: 12px; }
+.joinrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.joinrow code { font-size: 20px; user-select: all; }
+.label { color: var(--muted); }
+.controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.spacer { flex: 1; }
+.tablewrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: middle; }
+td.small { white-space: normal; min-width: 180px; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; }
+.n { text-align: right; }
+tr.off td { opacity: 0.5; }
+.dash .spark { width: 120px; height: 22px; display: block; }
+#results { margin-top: 28px; }
+.reshead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.reshead h2 { margin: 0; font-size: 20px; }
+.verdict { font-weight: 700; font-size: 20px; }
+.verdict.good { color: var(--good); }
+.verdict.ok { color: var(--warn); }
+.verdict.bad { color: var(--bad); }
+.verdict.invalid, .verdict.nodata { color: var(--muted); }
+h3 { font-size: 15px; margin: 22px 0 6px; font-weight: 600; }
+footer { margin-top: 32px; }
+.banner {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  background: var(--bad);
+  color: #fff;
+  padding: 8px 14px;
+  border-radius: 6px;
+  max-width: calc(100% - 32px);
+}

@@ -1,0 +1,25 @@
+{
+  "name": "utrack",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-network multiplayer minigames - core frame and network test kit",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning src/server/main.ts",
+    "bots": "node --disable-warning=ExperimentalWarning src/bots/bots.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/**/*.test.ts\"",
+    "check": "tsc -p ."
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "@types/ws": "8.18.1",
+    "typescript": "5.9.3"
+  }
+}

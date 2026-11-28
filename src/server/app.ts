@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -227,25 +228,43 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
   }
 
   // Optional HTTPS: same pages and live connections, with a self-made certificate.
-  let secure: https.Server | null = null;
+  let secure: { front: net.Server; tls: https.Server; redirect: http.Server } | null = null;
   let httpsUrl: string | null = null;
   const httpsPort = opts.httpsPort === undefined ? 8443 : opts.httpsPort;
   if (httpsPort !== null) {
     try {
       const ips = addrs.map((a) => a.address);
       const tls = opts.dataDir ? loadOrMakeCertificate(path.join(opts.dataDir, 'https'), ips) : (await import('./cert.ts')).makeCertificate(ips);
-      const srv = https.createServer({ key: tls.key, cert: tls.cert }, handler);
-      srv.on('connection', (s: import('node:net').Socket) => s.setNoDelay(true));
-      srv.on('upgrade', onUpgrade);
+      const tlsServer = https.createServer({ key: tls.key, cert: tls.cert }, handler);
+      tlsServer.on('upgrade', onUpgrade);
+      // Someone typing the address without "https://" sends plain http to this port:
+      // answer with a redirect instead of hanging up.
+      let sport = 0;
+      const redirect = http.createServer((req, res) => {
+        const host = (req.headers.host ?? 'localhost').replace(/:\d+$/, '');
+        res.writeHead(301, { Location: `https://${host}:${sport}${req.url ?? '/'}`, 'Cache-Control': 'no-store' });
+        res.end();
+      });
+      // One port, two doors: a TLS connection always starts with byte 0x16.
+      const front = net.createServer((socket) => {
+        socket.setNoDelay(true);
+        socket.once('data', (first: Buffer) => {
+          socket.pause();
+          socket.unshift(first);
+          (first[0] === 0x16 ? tlsServer : redirect).emit('connection', socket);
+          process.nextTick(() => socket.resume());
+        });
+        socket.on('error', () => {});
+      });
       await new Promise<void>((resolve, reject) => {
-        srv.once('error', reject);
-        srv.listen(httpsPort, '0.0.0.0', () => {
-          srv.off('error', reject);
+        front.once('error', reject);
+        front.listen(httpsPort, '0.0.0.0', () => {
+          front.off('error', reject);
           resolve();
         });
       });
-      secure = srv;
-      const sport = (srv.address() as { port: number }).port;
+      secure = { front, tls: tlsServer, redirect };
+      sport = (front.address() as { port: number }).port;
       httpsUrl = joinUrls[0].replace(/^http:/, 'https:').replace(/:\d+$/, `:${sport}`);
     } catch (e) {
       console.warn(`HTTPS is off (${(e as Error).message}). Everything else works over http.`);
@@ -300,8 +319,9 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
         for (const c of [...wss.clients, ...playWss.clients]) c.terminate();
         wss.close();
         playWss.close();
-        secure?.close();
-        secure?.closeAllConnections();
+        secure?.front.close();
+        secure?.tls.closeAllConnections();
+        secure?.redirect.closeAllConnections();
         server.close(() => resolve());
         server.closeAllConnections();
       }),

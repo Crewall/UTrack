@@ -45,6 +45,9 @@ After that, everything runs locally. The window shows the addresses, and the adm
 
 - **Game settings:** whoever creates a game sees its settings in the waiting room (they start as the admin's defaults)
   and can change them before each round. They apply to that game only.
+- **Tangle network stats** (game setting): phones show ping and late updates, plus a 10-second chart. The bars show the time
+  between updates (red = late), the yellow line the ping, and blue marks your own presses, so you can see whether delays
+  line up with presses.
 - **Big screen:** open the game link on a PC or TV browser and choose **Watch**.
 - **Dropped connection or locked screen:** the page reconnects by itself and puts you back into the running round.
 - **Joining late:** you watch the current round and play from the next one.
@@ -63,25 +66,25 @@ After that, everything runs locally. The window shows the addresses, and the adm
 ## Microphone in the browser (optional HTTPS)
 
 Phone browsers only allow the microphone on secure pages. The server therefore also runs on
-**`https://<pc-address>:8443`** (shown on the admin page and in the server window). The certificate is made by
+**`https://<pc-address>:8443`** (shown on the admin page and in the server window). Typing it without `https://` also works: the port redirects. The certificate is made by
 the PC itself, so the first time the phone warns *"Your connection is not private"*: tap **Advanced → Proceed**.
 After that, Sound check and the witness detection in Moles work without the Android app.
 Everything else works on the plain http address as before. Run `firewall-allow.bat` again once (it now also opens 8443).
 
 ## Emergency exit
 
-Every game has an **Exit** button (top right; **Esc** on a PC). One tap and an everyday page is on screen.
+Every game has an **Emergency** button (top right; **Esc** on a PC). One tap and an everyday page is on screen.
 
 1. On the start page, tap **Set an emergency page** and enter a work site (e.g. your mail, intranet or a report).
    It is stored on that phone only.
 2. When you open the app, tap **Start**: the game moves to a new tab and your original tab loads the emergency
    page in the background, already loaded when you need it.
-3. **Exit** closes the game tab, so the emergency page is in front instantly.
+3. **Emergency** closes the game tab, so the emergency page is in front instantly.
    - Quick games (Tangle, Reflex): you leave the game.
    - Long games (Moles): you only step out. Open the game link again to continue.
 
 In the Android app the page is preloaded in a hidden view instead; the back gesture returns to the game.
-If the browser blocks the new tab, allow pop-ups for the server address. Without a preloaded tab, Exit shows a
+If the browser blocks the new tab, allow pop-ups for the server address. Without a preloaded tab, the button shows a
 blank page at once and then opens your emergency page.
 
 ## Moles setup (once)

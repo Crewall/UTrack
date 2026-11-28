@@ -387,3 +387,10 @@ button.exit { border-color: var(--bad); color: var(--bad); font-weight: 600; pad
 .sk-input { display: flex; gap: 6px; }
 .sk-input input { flex: 1; min-width: 0; }
 .sk-input button { min-width: 96px; }
+.tg-chart { width: 100%; height: 56px; display: block; border-radius: 6px; background: rgb(127 127 127 / .08); }
+.tg-legend { text-align: center; font-size: 11px; color: var(--muted); line-height: 1.6; }
+.tg-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 3px 0 10px; vertical-align: -1px; }
+.tg-legend i.gap { background: #6b7076; }
+.tg-legend i.ping { background: #e5b53a; height: 3px; vertical-align: 2px; }
+.tg-legend i.press { background: rgba(31,162,255,.7); width: 3px; }
+.tg-legend b { color: #ef5f5f; font-weight: 600; }

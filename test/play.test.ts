@@ -342,6 +342,16 @@ test('optional HTTPS serves the same app and live connection (self-made certific
   assert.equal(page.status, 200);
   assert.match(page.body, /app\.js/);
   assert.match(page.cert, /DNS:localhost/);
+  // Typed without "https://": plain http on the same port gets a redirect, not an empty answer.
+  const http = await import('node:http');
+  const redirect = await new Promise<{ status: number; location: string }>((resolve, reject) => {
+    http.get({ host: 'localhost', port, path: '/g/ABCD' }, (res) => {
+      res.resume();
+      resolve({ status: res.statusCode ?? 0, location: String(res.headers.location ?? '') });
+    }).on('error', reject);
+  });
+  assert.equal(redirect.status, 301);
+  assert.equal(redirect.location, `https://localhost:${port}/g/ABCD`);
   const ws = new WebSocket(`wss://localhost:${port}/play`, { rejectUnauthorized: false });
   await new Promise((r, j) => (ws.once('open', r), ws.once('error', j)));
   ws.send(JSON.stringify({ t: 'hello', v: PLAY_VERSION, role: 'user', deviceId: 'https-test-1', name: 'Sec' }));

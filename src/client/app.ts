@@ -142,7 +142,7 @@ function renderEscapeLine(): void {
   }
   $('escLine').innerHTML = url
     ? `Emergency page: ${esc(site)} · <a href="#" data-esc>change</a>`
-    : '<a href="#" data-esc>Set an emergency page</a>: one tap on Exit shows it instantly.';
+    : '<a href="#" data-esc>Set an emergency page</a>: one tap on Emergency shows it instantly.';
 }
 
 function renderHome(): void {
@@ -415,7 +415,7 @@ window.addEventListener('keydown', (e) => {
 document.addEventListener('click', (e) => {
   if (!(e.target as HTMLElement).closest('[data-esc]')) return;
   e.preventDefault();
-  const raw = prompt('Emergency page (a work site that should be on screen after Exit). Empty = none.', escape.url() ?? '');
+  const raw = prompt('Emergency page (a work site to show when you tap Emergency). Empty = none.', escape.url() ?? '');
   if (raw === null) return;
   const url = raw.trim() ? normalizeUrl(raw) : null;
   if (raw.trim() && !url) return toast('warn', 'That does not look like a web address.');

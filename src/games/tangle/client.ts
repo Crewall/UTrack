@@ -8,7 +8,7 @@
 
 import type { ViewFactory } from '../types.ts';
 import {
-  ARENA, F_ALIVE, F_DRAW, INPUT_RESEND_MS, STRIDE, extrapolate, predictOwn, wrapPolylines,
+  ARENA, F_ALIVE, F_DRAW, INPUT_RESEND_MS, STRIDE, TickClock, extrapolate, predictOwn, wrapPolylines,
   type TangleMsg, type TangleSnapshot,
 } from './shared.ts';
 
@@ -32,7 +32,15 @@ interface PState {
   turn: number;
   drawing: boolean;
   trails: number[][];
+  /** Visual correction (x10 units) that fades out: hides small jumps when an update corrects the picture. */
+  cx: number;
+  cy: number;
 }
+
+/** Corrections fade out with this time constant (ms). */
+const CORRECTION_MS = 90;
+/** Network chart: how many seconds it shows. */
+const CHART_SECONDS = 10;
 
 export const tangleView: ViewFactory = (ctx, raw) => {
   const snap = raw as TangleSnapshot;
@@ -45,7 +53,11 @@ export const tangleView: ViewFactory = (ctx, raw) => {
   let stage = snap.stage;
   let countdownEnd = performance.now() + snap.countdownLeftMs;
   let winner: string | null = snap.winner;
-  let lastTickAt = performance.now();
+  let lastTickN = snap.tick;
+  const clock = new TickClock(1000 / cfg.tickHz);
+  // Joining a running round: the snapshot is the first update. (During the countdown there are no ticks yet.)
+  if (snap.stage === 'play') clock.arrived(lastTickN, performance.now());
+  let lastFrameAt = performance.now();
   let banner: string | null = null;
   const ps: PState[] = snap.players.map((p) => ({
     id: p.id,
@@ -59,6 +71,8 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     turn: 0,
     drawing: p.drawing,
     trails: (snap.trails[p.id] ?? []).map((l) => [...l]),
+    cx: 0,
+    cy: 0,
   }));
   const myIdx = ps.findIndex((p) => p.id === ctx.me);
   const mine = myIdx >= 0 ? ps[myIdx] : null;
@@ -70,7 +84,12 @@ export const tangleView: ViewFactory = (ctx, raw) => {
   let lastAck = 0;
   let lateTicks = 0;
   let worstGap = 0;
+  let lastArrival = performance.now();
   const sentAt = new Map<number, number>();
+  /** For the chart: time between updates, ping samples, own presses. */
+  const gaps: { t: number; ms: number }[] = [];
+  const pings: { t: number; ms: number }[] = [];
+  const presses: number[] = [];
 
   // ---- DOM ------------------------------------------------------------------
   const el = document.createElement('div');
@@ -79,6 +98,7 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     <div class="tg-arena"><canvas></canvas><div class="tg-over"></div>
       ${cfg.netStats ? '<div class="tg-net"></div>' : ''}
       ${ctx.me ? '<div class="tg-hint"><span>◀ hold</span><span>hold ▶</span></div>' : ''}</div>
+    ${cfg.netStats ? '<canvas class="tg-chart"></canvas><div class="tg-legend"><i class="gap"></i>time between updates (<b>red</b> = late) <i class="ping"></i>ping <i class="press"></i>your presses</div>' : ''}
     <ul class="tg-score"></ul>`;
   ctx.root.appendChild(el);
   const arena = el.querySelector<HTMLElement>('.tg-arena')!;
@@ -86,6 +106,7 @@ export const tangleView: ViewFactory = (ctx, raw) => {
   const over = el.querySelector<HTMLElement>('.tg-over')!;
   const score = el.querySelector<HTMLElement>('.tg-score')!;
   const net = el.querySelector<HTMLElement>('.tg-net');
+  const chart = el.querySelector<HTMLCanvasElement>('.tg-chart');
   const g = canvas.getContext('2d')!;
   const round = cfg.shape === 'circle';
   if (round) canvas.classList.add('round');
@@ -183,6 +204,7 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     turn = next;
     const now = performance.now();
     history.push({ t: now, turn });
+    presses.push(now);
     while (history.length > 2 && history[1].t < now - 2000) history.shift();
     send();
   }
@@ -192,9 +214,10 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     if (stage === 'play' && mine?.alive) send();
   }, INPUT_RESEND_MS);
 
+  // Passive handlers (no preventDefault; touch-action: none already blocks scrolling):
+  // a blocking touch handler makes Chrome hold back network messages while the touch starts.
   const onDown = (e: PointerEvent) => {
     if (!ctx.me) return;
-    e.preventDefault();
     const r = el.getBoundingClientRect();
     pointers.set(e.pointerId, e.clientX - r.left < r.width / 2 ? 'l' : 'r');
     updateTurn();
@@ -212,9 +235,9 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     else keyR = down;
     updateTurn();
   };
-  el.addEventListener('pointerdown', onDown);
-  el.addEventListener('pointerup', onUp);
-  el.addEventListener('pointercancel', onUp);
+  el.addEventListener('pointerdown', onDown, { passive: true });
+  el.addEventListener('pointerup', onUp, { passive: true });
+  el.addEventListener('pointercancel', onUp, { passive: true });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   window.addEventListener('keydown', onKey);
   window.addEventListener('keyup', onKey);
@@ -222,12 +245,57 @@ export const tangleView: ViewFactory = (ctx, raw) => {
   // ---- render loop ------------------------------------------------------------
   /** Path from the newest server position to where the line is shown now. */
   function livePath(p: PState, now: number): number[] {
-    if (stage !== 'play' || !p.alive) return [];
-    const sinceTick = Math.min(now - lastTickAt, MAX_COAST_MS);
+    if (stage !== 'play' || !p.alive || !clock.ready) return [];
+    // Measured on the steady tick clock, not from when the update happened to arrive.
+    const tickTime = clock.timeOf(lastTickN);
+    const sinceTick = Math.max(0, Math.min(now - tickTime, MAX_COAST_MS));
     if (p !== mine) return extrapolate(p.x, p.y, p.a, p.turn, stepX10, sinceTick / tickMs);
     // Own line: shown where the server will have it when what we send now arrives.
     const lead = Math.min(rtt ?? 0, MAX_LEAD_MS);
-    return predictOwn(p.x, p.y, p.a, turnAt, lastTickAt, lastTickAt + sinceTick, lead, tickMs, stepX10, turnPerTick);
+    return predictOwn(p.x, p.y, p.a, turnAt, tickTime, tickTime + sinceTick, lead, tickMs, stepX10, turnPerTick);
+  }
+
+  /** Where the head is drawn now (before the fading correction). */
+  function headOf(p: PState, now: number): [number, number] {
+    const path = livePath(p, now);
+    return path.length ? [path[path.length - 2], path[path.length - 1]] : [p.x, p.y];
+  }
+
+  function drawChart(now: number): void {
+    if (!chart) return;
+    const dpr = window.devicePixelRatio || 1;
+    const w = chart.clientWidth;
+    const h = chart.clientHeight;
+    if (!w || !h) return;
+    if (chart.width !== Math.round(w * dpr)) chart.width = Math.round(w * dpr);
+    if (chart.height !== Math.round(h * dpr)) chart.height = Math.round(h * dpr);
+    const c = chart.getContext('2d')!;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, w, h);
+    const from = now - CHART_SECONDS * 1000;
+    while (gaps.length && gaps[0].t < from) gaps.shift();
+    while (pings.length && pings[0].t < from) pings.shift();
+    while (presses.length && presses[0] < from) presses.shift();
+    const top = Math.max(150, ...gaps.map((g2) => g2.ms), ...pings.map((p2) => p2.ms));
+    const X = (t: number) => ((t - from) / (CHART_SECONDS * 1000)) * w;
+    const Y = (ms: number) => h - (ms / top) * (h - 2);
+    // own presses: blue marks
+    c.fillStyle = 'rgba(31,162,255,.55)';
+    for (const t of presses) c.fillRect(X(t), 0, 2, h);
+    // time between updates: grey bars, red when late
+    for (const g2 of gaps) {
+      c.fillStyle = g2.ms > tickMs * 2.5 ? '#ef5f5f' : '#6b7076';
+      c.fillRect(X(g2.t), Y(g2.ms), 2, h - Y(g2.ms));
+    }
+    // ping: line
+    c.strokeStyle = '#e5b53a';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    pings.forEach((p2, i) => (i ? c.lineTo(X(p2.t), Y(p2.ms)) : c.moveTo(X(p2.t), Y(p2.ms))));
+    c.stroke();
+    c.fillStyle = '#9aa0a6';
+    c.font = '10px system-ui, sans-serif';
+    c.fillText(`${Math.round(top)} ms`, 2, 10);
   }
 
   let raf = 0;
@@ -236,6 +304,8 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     if (!px) resize();
     if (!px) return;
     const now = performance.now();
+    const fade = Math.exp(-(now - lastFrameAt) / CORRECTION_MS);
+    lastFrameAt = now;
     g.clearRect(0, 0, px, px);
     g.save();
     if (round) {
@@ -248,7 +318,15 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     }
     g.drawImage(trailCanvas, 0, 0);
     for (const p of ps) {
+      p.cx *= fade;
+      p.cy *= fade;
       const path = livePath(p, now);
+      // Spread the fading correction along the live part, so the line stays continuous.
+      const n = path.length / 2;
+      for (let i = 0; i < n; i++) {
+        path[i * 2] += (p.cx * (i + 1)) / n;
+        path[i * 2 + 1] += (p.cy * (i + 1)) / n;
+      }
       const pieces = cfg.wrap ? wrapPolylines(cfg.shape, p.x, p.y, path) : [[p.x, p.y, ...path]];
       if (p.drawing && path.length) for (const piece of pieces) stroke(g, p.color, piece);
       const last = pieces[pieces.length - 1];
@@ -258,6 +336,8 @@ export const tangleView: ViewFactory = (ctx, raw) => {
       g.beginPath();
       g.arc(hx * k, hy * k, widthX10 * k * (p === mine ? 1.1 : 0.95), 0, Math.PI * 2);
       g.fill();
+      // With network stats on, expose the own head position (for checking smoothness).
+      if (p === mine && net) el.dataset.head = `${Math.round(hx)},${Math.round(hy)}`;
       if (p === mine && p.alive && stage !== 'over') {
         g.strokeStyle = p.color;
         g.lineWidth = 2 * (window.devicePixelRatio || 1);
@@ -275,6 +355,7 @@ export const tangleView: ViewFactory = (ctx, raw) => {
       g.stroke();
     }
     renderOverlay(now);
+    drawChart(now);
   }
 
   renderScore();
@@ -283,11 +364,14 @@ export const tangleView: ViewFactory = (ctx, raw) => {
 
   function onTick(m: Extract<TangleMsg, { t: 'tk' }>): void {
     const now = performance.now();
+    const before = ps.map((p) => headOf(p, now));
     if (stage === 'play') {
-      const gap = now - lastTickAt;
+      const gap = now - lastArrival;
       if (gap > tickMs * 2.5) lateTicks++;
       if (gap > worstGap) worstGap = gap;
+      gaps.push({ t: now, ms: gap });
     }
+    lastArrival = now;
     stage = 'play';
     ps.forEach((p, i) => {
       const o = i * STRIDE;
@@ -329,13 +413,28 @@ export const tangleView: ViewFactory = (ctx, raw) => {
           if (at !== undefined) {
             const sample = Math.max(0, now - at - tickMs / 2);
             rtt = rtt === null ? sample : rtt * 0.8 + sample * 0.2;
+            pings.push({ t: now, ms: sample });
           }
           for (const s of sentAt.keys()) if (s <= ack) sentAt.delete(s);
           lastAck = ack;
         }
       }
     });
-    lastTickAt = now;
+    clock.arrived(m.n, now);
+    lastTickN = m.n;
+    // Whatever moved on screen because of this update is faded out instead of jumping.
+    ps.forEach((p, i) => {
+      const [ax, ay] = headOf(p, now);
+      const dx = before[i][0] - ax;
+      const dy = before[i][1] - ay;
+      if (p.alive && Math.hypot(dx, dy) < stepX10 * 6) {
+        p.cx += dx;
+        p.cy += dy;
+      } else {
+        p.cx = 0;
+        p.cy = 0;
+      }
+    });
   }
 
   return {
@@ -345,7 +444,7 @@ export const tangleView: ViewFactory = (ctx, raw) => {
         case 'go':
           stage = 'play';
           countdownEnd = performance.now();
-          lastTickAt = performance.now();
+          lastArrival = performance.now();
           break;
         case 'tk':
           onTick(m);

@@ -206,3 +206,37 @@ export function extrapolate(x: number, y: number, a: number, turnPerTick: number
   }
   return pts;
 }
+
+/**
+ * Steady time base for server ticks on the phone. Updates can arrive late (Wi-Fi, a busy
+ * phone), never early, so the earliest arrivals show the true rhythm: tick n "happened"
+ * at offset + n × tickMs. Drawing from this instead of from arrival times means a late
+ * update can't make a line jump back.
+ */
+export class TickClock {
+  private readonly tickMs: number;
+  private offset: number | null = null;
+
+  constructor(tickMs: number) {
+    this.tickMs = tickMs;
+  }
+
+  /** Tick n arrived at phone time t. Returns how late it was (ms) compared to the rhythm. */
+  arrived(n: number, t: number): number {
+    const o = t - n * this.tickMs;
+    if (this.offset === null || o < this.offset) this.offset = o;
+    // Creep up very slowly, in case the delay really grew (e.g. the phone changed access point).
+    else this.offset += Math.min(o - this.offset, 20) * 0.01;
+    return Math.max(0, o - this.offset);
+  }
+
+  /** Has it seen an update yet? */
+  get ready(): boolean {
+    return this.offset !== null;
+  }
+
+  /** Phone time at which tick n belongs on screen. */
+  timeOf(n: number): number {
+    return (this.offset ?? 0) + n * this.tickMs;
+  }
+}

@@ -21,14 +21,13 @@ export const sketchView: ViewFactory = (ctx, raw) => {
   el.innerHTML = `
     <div class="sk-bar"><b class="sk-word"></b><span class="sk-time"></span></div>
     ${drawer ? `<div class="sk-tools">
-      ${COLORS.map((c, i) => `<button type="button" class="sk-color${i === 0 ? ' on' : ''}" data-c="${i}" style="background:${c}" aria-label="colour ${i + 1}"></button>`).join('')}
+      <div class="sk-row">${COLORS.map((c, i) => `<button type="button" class="sk-color${i === 0 ? ' on' : ''}" data-c="${i}" style="background:${c}" aria-label="colour ${i + 1}"></button>`).join('')}</div>
+      <div class="sk-row">${SIZES.map((s, i) => `<button type="button" class="sk-size${i === 1 ? ' on' : ''}" data-w="${i}" aria-label="size ${i + 1}"><i style="width:${4 + i * 5}px;height:${4 + i * 5}px"></i></button>`).join('')}
       <span class="sk-sep"></span>
-      ${SIZES.map((s, i) => `<button type="button" class="sk-size${i === 1 ? ' on' : ''}" data-w="${i}" aria-label="size ${i + 1}"><i style="width:${4 + i * 5}px;height:${4 + i * 5}px"></i></button>`).join('')}
-      <span class="sk-sep"></span>
-      <button type="button" data-act="undo">Undo</button><button type="button" data-act="clear">Clear</button>
+      <button type="button" data-act="undo">Undo</button><button type="button" data-act="clear">Clear</button></div>
     </div>` : ''}
     <div class="sk-paper"><canvas></canvas><div class="sk-over" hidden></div></div>
-    <div class="sk-chat"><ul class="sk-pins"></ul><ul class="sk-lines"></ul></div>
+    <div class="sk-chat"><ul class="sk-lines"></ul><div class="sk-pinbox"><small>Pinned</small><ul class="sk-pins"></ul></div></div>
     ${ctx.me && !drawer ? `<form class="sk-input"><input maxlength="${MAX_GUESS}" placeholder="Your guess" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="submit" class="primary">Guess</button></form>` : ''}`;
   ctx.root.appendChild(el);
   const paper = el.querySelector<HTMLElement>('.sk-paper')!;
@@ -139,7 +138,6 @@ export const sketchView: ViewFactory = (ctx, raw) => {
 
   function renderChat(): void {
     pinsEl.innerHTML = lines.filter((l) => l.pinned).map(lineHtml).join('');
-    pinsEl.hidden = !lines.some((l) => l.pinned);
     const atBottom = linesEl.scrollHeight - linesEl.scrollTop - linesEl.clientHeight < 30;
     linesEl.innerHTML = lines.map(lineHtml).join('') ||
       `<li class="muted">${drawer ? 'Guesses appear here. Tap a good one to mark it green and pin it.' : 'No guesses yet.'}</li>`;

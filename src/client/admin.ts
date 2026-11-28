@@ -33,6 +33,7 @@ let formDirty = false;
 let loaded = false;
 /** Game settings forms with unsaved edits (not overwritten by live updates). */
 const dirtyGames = new Set<string>();
+let lastRulesKey = '';
 let lastSavedGame: string | null = null;
 
 // ---- rules form --------------------------------------------------------------
@@ -102,7 +103,8 @@ function renderGames(games: AdminView['games']): void {
       form.className = 'rules';
       form.dataset.game = g.id;
       host.appendChild(form);
-    } else if (dirtyGames.has(g.id)) continue;
+    } else if (dirtyGames.has(g.id) || form.dataset.key === JSON.stringify(g.values)) continue;
+    form.dataset.key = JSON.stringify(g.values);
     const print = g.printable ? `<a href="/print/${g.id}${key ? `?key=${encodeURIComponent(key)}` : ''}" target="_blank">Print cards →</a>` : '';
     form.innerHTML = `<fieldset><legend>${esc(g.name)}</legend>${settingFields(g.settings, g.values, `gs-${g.id}`)}
       <div class="row"><button type="submit" class="primary">Save ${esc(g.name)} settings</button>${print}</div></fieldset>`;
@@ -158,7 +160,11 @@ function render(s: AdminView): void {
   $('httpsRow').hidden = $('httpsHint').hidden = !s.urls.https;
   $('httpsUrl').textContent = s.urls.https ?? '';
   $('otherUrls').textContent = s.urls.other.length ? `Other addresses of this PC: ${s.urls.other.join('  ')}` : '';
-  if (!loaded || !formDirty) fillForm(s.rules);
+  // Redraw a form only when its values really changed: redrawing every update would
+  // scroll lists back to the top and take the focus away.
+  const rulesKey = JSON.stringify(s.rules);
+  if (!loaded || (!formDirty && rulesKey !== lastRulesKey)) fillForm(s.rules);
+  lastRulesKey = rulesKey;
   loaded = true;
   renderGames(s.games);
   $('online').textContent = `${s.online} device${s.online === 1 ? '' : 's'} connected · ${s.sessions.length} open game${s.sessions.length === 1 ? '' : 's'}`;

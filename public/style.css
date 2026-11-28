@@ -363,9 +363,11 @@ button.exit { border-color: var(--bad); color: var(--bad); font-weight: 600; pad
 .sk > .sk-chat { flex: 1 1 auto; min-height: 90px; }
 .sk-bar { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-variant-numeric: tabular-nums; }
 .sk-word { letter-spacing: .08em; }
-.sk-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sk-tools { display: flex; flex-direction: column; gap: 6px; }
+.sk-row { display: flex; gap: 4px; align-items: center; justify-content: space-between; }
+.sk-row:last-child { justify-content: flex-start; gap: 6px; }
 .sk-tools button { padding: 4px 10px; min-height: 34px; }
-.sk-color { width: 30px; min-width: 30px; height: 30px; padding: 0 !important; border-radius: 50%; border: 2px solid var(--line); }
+.sk-color { width: 28px; min-width: 0; height: 28px; flex: 0 1 28px; padding: 0 !important; border-radius: 50%; border: 2px solid var(--line); }
 .sk-color.on { outline: 3px solid var(--accent); outline-offset: 1px; }
 .sk-size { display: inline-flex; align-items: center; justify-content: center; width: 38px; }
 .sk-size i { background: var(--fg); border-radius: 50%; display: block; }
@@ -375,10 +377,12 @@ button.exit { border-color: var(--bad); color: var(--bad); font-weight: 600; pad
 .sk-paper canvas { background: #fff; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); touch-action: none; display: block; }
 .sk-over { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; pointer-events: none; color: #111; text-shadow: 0 0 6px #fff; }
 .sk-over b { font-size: clamp(28px, 9vw, 64px); }
-.sk-chat { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.sk-chat { display: flex; flex-direction: row; min-height: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.sk-pinbox { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; border-left: 1px solid var(--line); }
+.sk-pinbox small { color: var(--muted); padding: 4px 8px 0; }
 .sk-pins, .sk-lines { list-style: none; margin: 0; padding: 4px; }
-.sk-pins { border-bottom: 1px solid var(--line); max-height: 40%; overflow-y: auto; flex: none; }
-.sk-lines { overflow-y: auto; flex: 1; }
+.sk-pins { overflow-y: auto; flex: 1; }
+.sk-lines { overflow-y: auto; flex: 2 1 0; min-width: 0; }
 .sk-chat li { padding: 4px 8px; border-radius: 6px; display: flex; justify-content: space-between; gap: 8px; word-break: break-word; }
 .sk-chat li.tap { cursor: pointer; }
 .sk-chat li.pinned { background: rgb(76 195 138 / .28); }
@@ -394,3 +398,4 @@ button.exit { border-color: var(--bad); color: var(--bad); font-weight: 600; pad
 .tg-legend i.ping { background: #e5b53a; height: 3px; vertical-align: 2px; }
 .tg-legend i.press { background: rgba(31,162,255,.7); width: 3px; }
 .tg-legend b { color: #ef5f5f; font-weight: 600; }
+.sk-pins li small { display: none; }

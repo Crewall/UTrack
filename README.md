@@ -69,7 +69,20 @@ Phone browsers only allow the microphone on secure pages. The server therefore a
 **`https://<pc-address>:8443`** (shown on the admin page and in the server window). Typing it without `https://` also works: the port redirects. The certificate is made by
 the PC itself, so the first time the phone warns *"Your connection is not private"*: tap **Advanced → Proceed**.
 After that, Sound check and the witness detection in Moles work without the Android app.
+On the HTTPS address the phone also stays awake by itself during a game. If the screen gets locked (power button), Android
+stops the microphone for web pages; only the Android app could listen with the screen off.
 Everything else works on the plain http address as before. Run `firewall-allow.bat` again once (it now also opens 8443).
+
+## Running the server on an Android phone (Termux), not yet tested
+
+The server is plain Node.js, so it should also run on an Android phone. This is handy with the phone's own
+hotspot when there is no office PC.
+
+1. Install **Termux** from F-Droid (the Play Store version is outdated).
+2. In Termux: `pkg update && pkg install nodejs git`, then `git clone <this repository>` and `cd UTrack`.
+3. `npm install --omit=dev`, then `termux-wake-lock` (keeps Android from pausing it) and `npm start`.
+4. Share the address it prints. In Android settings, turn off battery optimisation for Termux,
+   and keep the phone plugged in.
 
 ## Emergency exit
 

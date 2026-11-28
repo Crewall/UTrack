@@ -67,11 +67,13 @@ Answers the question "is the network suitable?" with real numbers.
       all lines keep moving between late updates, phones resend steering 20×/s to keep Wi-Fi awake
 - [x] Optional on-screen network stats (ping, late updates, worst gap) for testing
 - [x] Map choice: square or circle; optional border jump (square: opposite edge; circle: opposite point, same direction)
+- [x] Jump-back guard: a head never moves backwards for a frame when an update arrives late (the smoothing attempt was reverted)
 - [ ] Check in the office that the stall on each press is gone; then choose 30 or 60 updates per second
 - [ ] Later: big map with a camera that follows your own line (until near the border)
 
 ## More games
 - [x] **Sketch & guess**: anonymous drawer and guesses, drawer pins guesses (green), guess cooldown (players × s), exact word or time limit
+- [x] Sketch & guess layout: chat 2/3 + pinned 1/3, 11 colours, tools in two rows, page shrinks above the keyboard
 - [ ] Next ideas: office quiz, fake answer, memory chain, phone-to-phone air hockey, hot potato, hide and seek by sound
 
 ## Phase 4 — Android app (APK) + local updates  ✅ *built and compiled, needs testing on real phones*
@@ -88,6 +90,8 @@ Answers the question "is the network suitable?" with real numbers.
 - [x] **Sound check** tool to measure levels in real rooms (not counted as play time)
 - [x] NFC phone-to-phone tap (Android app: tag emulation + reader mode while a game asks for it)
 - [x] Optional HTTPS on port 8443 (self-made certificate): phone browsers can use the microphone without the app
+- [x] Screen stays awake during games on HTTPS (the microphone stops when a phone locks)
+- [ ] Optional: Android app listening with the screen off (foreground service)
 - [x] Sound check: always plays the chirp; every phone listed as heard / not heard / why it could not listen
 - [ ] Tune the detection threshold (12 dB) from Sound check results in the real building
 

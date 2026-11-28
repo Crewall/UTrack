@@ -137,6 +137,18 @@ $('copyUrl').onclick = async () => {
   setTimeout(() => ($('copyUrl').textContent = 'Copy'), 1500);
 };
 
+// Show problems on the page instead of leaving it blank.
+window.addEventListener('error', (e) => showProblem(`Page error: ${e.message}`));
+window.addEventListener('unhandledrejection', (e) => showProblem(`Page error: ${String(e.reason)}`));
+
+function showProblem(text: string): void {
+  const el = document.getElementById('adminStatus');
+  if (!el) return;
+  el.hidden = false;
+  el.className = 'note bad';
+  el.textContent = `${text} (please send a screenshot of this)`;
+}
+
 function render(s: AdminView): void {
   $('phoneUrl').textContent = s.urls.phones;
   $('otherUrls').textContent = s.urls.other.length ? `Other addresses of this PC: ${s.urls.other.join('  ')}` : '';
@@ -174,6 +186,11 @@ function banner(text: string | null): void {
 
 conn.onOpen = () => conn.send({ t: 'hello', v: PLAY_VERSION, role: 'admin', key });
 conn.onStatus = (st) => {
+  const status = $('adminStatus');
+  if (!status.classList.contains('bad')) {
+    status.hidden = st === 'open';
+    status.textContent = st === 'unauthorized' ? 'This page needs the admin key (shown in the server window).' : 'Connecting to the server…';
+  }
   if (st === 'unauthorized') {
     $('main').hidden = true;
     $('login').hidden = false;
@@ -182,11 +199,16 @@ conn.onStatus = (st) => {
   else banner(null);
 };
 conn.onMessage = (m) => {
+  if (m.t === 'notice') showProblem(m.text);
   if (m.t === 'admin') {
     $('main').hidden = false;
     $('login').hidden = true;
     $<HTMLAnchorElement>('netLink').href = key ? `/dash?key=${encodeURIComponent(key)}` : '/dash';
-    render(m.state);
+    try {
+      render(m.state);
+    } catch (e) {
+      showProblem(`Could not show the admin data: ${(e as Error).message}`);
+    }
   } else if (m.t === 'saved') {
     if (lastSavedGame) {
       dirtyGames.delete(lastSavedGame);

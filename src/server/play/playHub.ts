@@ -147,7 +147,7 @@ export class PlayHub {
         }
         admin = true;
         this.admins.add(ws);
-        this.sendWs(ws, { t: 'admin', state: this.adminView() });
+        this.sendAdmin([ws]);
         return;
       }
       user = this.bindUser(ws, msg);
@@ -485,9 +485,20 @@ export class PlayHub {
   }
 
   private pushAdmin(): void {
-    if (this.admins.size === 0) return;
-    const json = JSON.stringify({ t: 'admin', state: this.adminView() } satisfies PlayS2C);
-    for (const ws of this.admins) if (ws.readyState === WebSocket.OPEN) ws.send(json);
+    if (this.admins.size) this.sendAdmin([...this.admins]);
+  }
+
+  /** Never leave the admin page silent: on a failure, show the reason there and in the server window. */
+  private sendAdmin(to: WebSocket[]): void {
+    let msg: PlayS2C;
+    try {
+      msg = { t: 'admin', state: this.adminView() };
+    } catch (e) {
+      console.error('Admin page data failed:', e);
+      msg = { t: 'notice', level: 'error', text: `Server error while building the admin page: ${(e as Error).message}` };
+    }
+    const json = JSON.stringify(msg);
+    for (const ws of to) if (ws.readyState === WebSocket.OPEN) ws.send(json);
   }
 
   private sendWs(ws: WebSocket, msg: PlayS2C): void {

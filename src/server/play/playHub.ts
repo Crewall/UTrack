@@ -48,6 +48,8 @@ export interface PlayHubOptions {
   gameSettings: GameSettingsStore;
   /** LAN address phones use, e.g. http://192.168.1.20:8765 (for share links). */
   baseUrl: string;
+  /** Other addresses of this PC (shown on the admin page). */
+  otherUrls?: string[];
   /** Clock for rule evaluation (tests can fake it). */
   now?: () => Date;
 }
@@ -265,6 +267,9 @@ export class PlayHub {
       case 'input':
         this.current(user)?.input(user, msg.data);
         return;
+      case 'settings':
+        this.current(user)?.setSettings(user, msg.values);
+        return;
       case 'caps':
         user.caps = sanitizeCaps(msg.caps);
         this.current(user)?.broadcastState();
@@ -443,6 +448,7 @@ export class PlayHub {
   private adminView(): AdminView {
     const rules = this.opts.rules.get();
     return {
+      urls: { phones: this.opts.baseUrl, other: this.opts.otherUrls ?? [] },
       rules,
       online: [...this.users.values()].filter((u) => u.connected).length,
       sessions: [...this.sessions.values()].map((s) => ({

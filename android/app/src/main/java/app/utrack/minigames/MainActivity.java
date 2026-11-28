@@ -33,6 +33,8 @@ public class MainActivity extends Activity {
     private static final String PREFS = "utrack";
 
     private WebView web;
+    private WebView cover;
+    private String coverUrl;
     private View setup;
     private EditText address;
     private TextView status;
@@ -46,6 +48,11 @@ public class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         web = findViewById(R.id.web);
+        cover = findViewById(R.id.cover);
+        WebSettings cs = cover.getSettings();
+        cs.setJavaScriptEnabled(true);
+        cs.setDomStorageEnabled(true);
+        cover.setWebViewClient(new WebViewClient());
         setup = findViewById(R.id.setup);
         address = findViewById(R.id.address);
         status = findViewById(R.id.status);
@@ -150,9 +157,24 @@ public class MainActivity extends Activity {
         }, "discover").start();
     }
 
-    /** Back: game history first, then the server screen, then leave the app. */
+    void coverLoad(String url) {
+        if (url == null || url.equals(coverUrl)) return;
+        coverUrl = url;
+        cover.loadUrl(url);
+    }
+
+    void coverShow() {
+        if (coverUrl == null) {
+            // No page set: at least hide the game.
+            cover.loadData("<html><body style='background:#fff'></body></html>", "text/html", "utf-8");
+        }
+        cover.setVisibility(View.VISIBLE);
+    }
+
+    /** Back: emergency page first (back to the game), then game history, then the server screen. */
     private void handleBack() {
-        if (web.getVisibility() == View.VISIBLE && web.canGoBack()) web.goBack();
+        if (cover.getVisibility() == View.VISIBLE) cover.setVisibility(View.GONE);
+        else if (web.getVisibility() == View.VISIBLE && web.canGoBack()) web.goBack();
         else if (web.getVisibility() == View.VISIBLE) showSetup(null);
         else finish();
     }

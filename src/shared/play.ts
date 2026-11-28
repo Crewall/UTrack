@@ -35,6 +35,8 @@ export interface ResultView {
   roundNo: number;
   ranking: { id: string; name: string; points: number; total: number; note?: string }[];
   summary?: string;
+  /** Only for the viewer (e.g. their own reaction times). */
+  mine?: string;
 }
 
 export interface SessionView {
@@ -49,9 +51,13 @@ export interface SessionView {
   result: ResultView | null;
   /** Game state to build the view from, while a round is running. */
   snapshot?: unknown;
+  /** This game's settings (the host can change them between rounds). */
+  settings: { defs: SettingDef[]; values: SettingValues } | null;
 }
 
 export interface AdminView {
+  /** Address phones open, plus other addresses of the server PC. */
+  urls: { phones: string; other: string[] };
   rules: Rules;
   online: number;
   sessions: { code: string; gameName: string; phase: Phase; players: number; spectators: number; ageMin: number }[];
@@ -75,6 +81,7 @@ export type PlayC2S =
   | { t: 'start' }
   | { t: 'end' }
   | { t: 'input'; data: unknown }
+  | { t: 'settings'; values: unknown }
   | { t: 'caps'; caps: SenseCaps }
   | { t: 'senseResult'; id: string; ok: boolean; heard: boolean; peakDb: number }
   /** The Android app read another phone's NFC token. */

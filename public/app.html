@@ -13,6 +13,12 @@
   <button type="submit" class="primary">Go</button>
 </form>
 
+<div id="gate" class="gate" hidden>
+  <p>Your emergency page <b id="gateSite"></b> will open behind this one, so the <b>Exit</b> button can show it instantly.</p>
+  <button id="gateStart" type="button" class="primary big">Start</button>
+  <button id="gateSkip" type="button" class="plain small">Skip this time</button>
+</div>
+
 <main id="home" class="page" hidden>
   <header class="bar">
     <button id="me" class="plain" type="button" title="Tap to rename"></button>
@@ -24,6 +30,7 @@
   <div id="games" class="list"></div>
   <h2 id="openTitle" hidden>Open games</h2>
   <div id="open" class="list"></div>
+  <p id="escLine" class="muted small center"></p>
   <p id="appLink" class="muted small center" hidden></p>
 </main>
 
@@ -34,6 +41,7 @@
     <span class="spacer"></span>
     <span id="ping" class="muted small"></span>
     <button id="share" type="button">Share link</button>
+    <button id="exitBtn" type="button" class="exit" title="Emergency exit (Esc)">Exit</button>
   </header>
   <div id="pre" hidden>
     <p id="preText" class="muted"></p>
@@ -50,6 +58,10 @@
       <code id="link"></code>
     </div>
     <ul id="members" class="members"></ul>
+    <details id="settingsBox" class="settingsbox" hidden>
+      <summary>Game settings</summary>
+      <form id="settingsForm" class="rules"></form>
+    </details>
     <p id="roomText" class="muted"></p>
     <div class="actions">
       <button id="startBtn" type="button" class="primary big" hidden>Start</button>

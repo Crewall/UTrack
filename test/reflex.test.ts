@@ -105,4 +105,7 @@ test('reflex: admin settings change flashes, points and penalty', async () => {
   const r = f.result()!;
   assert.ok(r, 'ended after 2 flashes');
   assert.deepEqual(r.ranking.map((x) => [x.id, x.points]), [['a', 20], ['b', 1]]); // b: 4 - 3
+  assert.equal(r.personal?.a, 'Your times: 300 ms · 300 ms');
+  assert.equal(r.personal?.b, 'Your times: 400 ms · false start');
+  assert.equal(r.ranking[0].note, 'avg 300 ms', 'everyone sees each average');
 });

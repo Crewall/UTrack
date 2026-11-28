@@ -7,7 +7,9 @@ import { PLAY_VERSION, type LobbyEntry, type NoticeLevel, type PlayC2S, type Pla
 import type { UsageStatus } from '../shared/rules.ts';
 import { Conn, deviceId, store } from './conn.ts';
 import { VIEWS } from './games.ts';
+import { escape, normalizeUrl } from './escape.ts';
 import { sense } from './sense.ts';
+import { readSettings, settingFields } from './settingsForm.ts';
 import { esc } from './spark.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -130,8 +132,22 @@ function renderUsage(): void {
   note.className = `note ${status.blocked ? 'bad' : 'warn'}`;
 }
 
+function renderEscapeLine(): void {
+  const url = escape.url();
+  let site = '';
+  try {
+    site = url ? new URL(url).host : '';
+  } catch {
+    site = url ?? '';
+  }
+  $('escLine').innerHTML = url
+    ? `Emergency page: ${esc(site)} · <a href="#" data-esc>change</a>`
+    : '<a href="#" data-esc>Set an emergency page</a>: one tap on Exit shows it instantly.';
+}
+
 function renderHome(): void {
   $('me').textContent = `${name} ✎`;
+  renderEscapeLine();
   renderUsage();
   const blocked = !!status?.blocked;
   $('games').innerHTML = games.map((g) =>
@@ -192,6 +208,7 @@ function renderSession(): void {
     $('result').innerHTML = r
       ? `<h3>Round ${r.roundNo}</h3><ol class="ranking">${r.ranking.map((e) =>
           `<li class="${e.id === myId ? 'me' : ''}"><span>${esc(e.name)}</span><span class="muted small">${esc(e.note ?? '')}</span><b>+${e.points}</b><i>${e.total}</i></li>`).join('')}</ol>` +
+        (r.mine ? `<p class="mine">${esc(r.mine)}</p>` : '') +
         (r.summary ? `<p class="muted small">${esc(r.summary)}</p>` : '')
       : '';
     $('shareBox').hidden = !!r;
@@ -204,11 +221,50 @@ function renderSession(): void {
     $<HTMLButtonElement>('startBtn').disabled = !enough;
     show('endBtn', isHost && !!s.result);
     show('playBtn', s.you.role === 'spectator' && !status?.blocked);
+    renderSettings(s, isHost);
     $('roomText').textContent = isHost
       ? enough ? '' : `Waiting for players (at least ${s.game.minPlayers}).`
       : `Waiting for ${host} to ${s.result ? 'start the next round' : 'start'}…`;
   }
 }
+
+// ---- per-game settings (host only, between rounds) ------------------------------
+
+let settingsKey = '';
+let settingsDirty = false;
+let settingsCode = '';
+
+function renderSettings(s: SessionView, isHost: boolean): void {
+  const box = $<HTMLDetailsElement>('settingsBox');
+  const st = s.settings;
+  box.hidden = !isHost || !st;
+  if (!isHost || !st) return;
+  if (settingsCode !== s.code) {
+    // Fresh game: open the settings so the creator sees them before starting.
+    settingsCode = s.code;
+    settingsKey = '';
+    settingsDirty = false;
+    box.open = s.roundNo === 0;
+  }
+  const key = JSON.stringify(st.values);
+  if (key === settingsKey || settingsDirty) return;
+  settingsKey = key;
+  $('settingsForm').innerHTML = settingFields(st.defs, st.values, 'ss') +
+    '<div class="row"><button type="submit" class="primary">Apply</button><span id="settingsNote" class="muted small"></span></div>';
+}
+
+$('settingsForm').addEventListener('input', () => {
+  settingsDirty = true;
+  const note = document.getElementById('settingsNote');
+  if (note) note.textContent = 'not applied yet';
+});
+$('settingsForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  conn.send({ t: 'settings', values: readSettings($('settingsForm')) });
+  settingsDirty = false;
+  settingsKey = '';
+  toast('info', 'Settings applied for this game.');
+});
 
 function unmountView(): void {
   view?.view.destroy();
@@ -342,6 +398,54 @@ $('back').onclick = () => {
 };
 $('leaveBtn').onclick = $('back').onclick;
 $('share').onclick = shareLink;
+
+// ---- emergency exit ------------------------------------------------------------
+
+function emergencyExit(): void {
+  escape.trigger(() => {
+    // Quick games: leave for real. Long games (e.g. Moles): just step out, come back via the link.
+    if (session?.you && !session.game.long) conn.send({ t: 'leave' });
+  });
+}
+$('exitBtn').onclick = emergencyExit;
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('session').hidden) emergencyExit();
+});
+
+document.addEventListener('click', (e) => {
+  if (!(e.target as HTMLElement).closest('[data-esc]')) return;
+  e.preventDefault();
+  const raw = prompt('Emergency page (a work site that should be on screen after Exit). Empty = none.', escape.url() ?? '');
+  if (raw === null) return;
+  const url = raw.trim() ? normalizeUrl(raw) : null;
+  if (raw.trim() && !url) return toast('warn', 'That does not look like a web address.');
+  escape.setUrl(url);
+  renderEscapeLine();
+  if (escape.needsStart()) showGate(() => toast('info', 'Emergency page ready from the next start.'));
+});
+
+/** The one-tap start step that preloads the emergency page in this tab. */
+function showGate(then: () => void): void {
+  const gate = $('gate');
+  let site = escape.url() ?? '';
+  try {
+    site = new URL(site).host;
+  } catch {
+    /* keep as is */
+  }
+  $('gateSite').textContent = site;
+  gate.hidden = false;
+  $('gateStart').onclick = () => {
+    if (escape.start()) return; // this tab is becoming the emergency page
+    gate.hidden = true;
+    toast('warn', 'The browser blocked the new tab. Allow pop-ups for this page to use the emergency page.');
+    then();
+  };
+  $('gateSkip').onclick = () => {
+    gate.hidden = true;
+    then();
+  };
+}
 $('joinBtn').onclick = () => session && conn.send({ t: 'join', code: session.code, as: 'player' });
 $('watchBtn').onclick = () => session && conn.send({ t: 'join', code: session.code, as: 'spectator' });
 $('playBtn').onclick = $('joinBtn').onclick;
@@ -380,8 +484,13 @@ function start(): void {
   render();
   if (started || !name) return;
   started = true;
-  conn.connect();
-  offerApp();
+  const go = () => {
+    conn.connect();
+    offerApp();
+    escape.preload();
+  };
+  if (escape.needsStart()) showGate(go);
+  else go();
 }
 
 start();

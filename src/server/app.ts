@@ -241,7 +241,7 @@ export async function startServer(opts: ServerOptions): Promise<RunningServer> {
     retentionDays: () => rules.get().retentionDays,
   });
   const gameSettings = new GameSettingsStore(dataFile('games.json'));
-  const play = new PlayHub({ adminKey, rules, usage, gameSettings, games: opts.games ?? GAMES, baseUrl: joinUrls[0], now: opts.now });
+  const play = new PlayHub({ adminKey, rules, usage, gameSettings, games: opts.games ?? GAMES, baseUrl: joinUrls[0], otherUrls: [...joinUrls.slice(1), ...otherUrls], now: opts.now });
   play.attach(playWss);
   playRef = play;
   const discoveryPort = opts.discoveryPort === undefined ? DISCOVERY_PORT : opts.discoveryPort;

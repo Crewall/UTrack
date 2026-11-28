@@ -42,10 +42,28 @@ After that, everything runs locally. The window shows the addresses, and the adm
 3. Others tap the link → **Join game** (or **Watch**). Whoever created the game presses **Start**.
 4. After a round: **Again** or **End game**. Scores add up across rounds.
 
+- **Game settings:** whoever creates a game sees its settings in the waiting room (they start as the admin's defaults)
+  and can change them before each round. They apply to that game only.
 - **Big screen:** open the game link on a PC or TV browser and choose **Watch**.
 - **Dropped connection or locked screen:** the page reconnects by itself and puts you back into the running round.
 - **Joining late:** you watch the current round and play from the next one.
 - Open games are also listed on the start page, for anyone who missed the link.
+
+## Emergency exit
+
+Every game has an **Exit** button (top right; **Esc** on a PC). One tap and an everyday page is on screen.
+
+1. On the start page, tap **Set an emergency page** and enter a work site (e.g. your mail, intranet or a report).
+   It is stored on that phone only.
+2. When you open the app, tap **Start**: the game moves to a new tab and your original tab loads the emergency
+   page in the background, already loaded when you need it.
+3. **Exit** closes the game tab, so the emergency page is in front instantly.
+   - Quick games (Tangle, Reflex): you leave the game.
+   - Long games (Moles): you only step out. Open the game link again to continue.
+
+In the Android app the page is preloaded in a hidden view instead; the back gesture returns to the game.
+If the browser blocks the new tab, allow pop-ups for the server address. Without a preloaded tab, Exit shows a
+blank page at once and then opens your emergency page.
 
 ## Moles setup (once)
 
@@ -84,12 +102,13 @@ printed in the server window).
 - **Game time** (default *off*): time windows and weekdays, again `off` / `soft` / `hard`.
 - **Rules never cut a running round.** They apply when joining, starting, and before the next round.
 - **Open games** can be ended from here.
-- **Game settings** for each game:
+- **Phones open:** the address to share, with a copy button.
+- **Default game settings** for each game (the creator of a game can change them for that game):
   - Tangle: speed, turning radius, line thickness, gap frequency and length, updates per second, network stats on the phones.
   - Reflex: flashes per round, points per place, false-start penalty, waiting times, tap window.
   - Moles: spots, meeting point, timings.
 
-  Changes apply from the next round.
+  Changes apply to games created afterwards.
 - **Usage**: anonymous totals per day (players, minutes). There is deliberately no per-person view.
 
 ### What is stored, and why it can't be used against anyone

@@ -411,6 +411,7 @@ export const moles: GameServer = {
     tagline: 'Real-life hidden roles: do tasks around the office, find the moles.',
     minPlayers: 3,
     maxPlayers: 16,
+    long: true,
     settings: SETTINGS,
   },
   startRound: (ctx) => new MolesRound(ctx),

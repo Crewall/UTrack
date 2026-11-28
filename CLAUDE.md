@@ -40,6 +40,8 @@ server, phones play in the browser. See `README.md` (usage) and `ROADMAP.md` (ph
   when the server starts (no separate build step). Shared code goes in `src/shared`.
 - Dependencies: keep them minimal (currently `ws`, `esbuild`). Pin exact versions.
 - Games that use sensors must work without them (manual fallback): most phones run the plain browser.
+- Game settings: declare `meta.settings`; read them only from `ctx.settings` (per game session, the host can change them).
+  Mark long games with `meta.long` (the emergency exit then only steps out instead of leaving).
 - New minigames are plugins: `src/games/<id>/server.ts` + `client.ts`, registered in
   `src/games/registry.ts` (server) and `src/client/games.ts` (client). Games never touch
   sessions, usage or rules directly. They only use the `GameContext` / `ViewContext` APIs.
@@ -50,7 +52,7 @@ server, phones play in the browser. See `README.md` (usage) and `ROADMAP.md` (ph
 ## Android app (`android/`)
 
 - Plain Java, platform APIs only (no AndroidX, no Kotlin): keep it a thin shell. Game logic stays in the web app.
-- `Bridge.java` (window.UTrackNative) and `src/client/sense.ts` are one contract: change both together.
+- `Bridge.java` (window.UTrackNative) and `src/client/sense.ts` + `src/client/escape.ts` are one contract: change both sides together.
 - `ToneDetector.java` is a port of `ToneDetector` in `src/shared/sense.ts`: same block size, reference
   offsets and thresholds. Keep the tests on both sides in sync (`test/sense.test.ts`, `ToneDetectorTest.java`).
 - Every build must be signed with `android/utrack.keystore`, or installed apps refuse the update.

@@ -79,6 +79,7 @@ function linkCell(p: PeerView): string {
   const bits = ['<span class="good">online</span>'];
   if (p.connects > 1) bits.push(`<span class="warn" title="reconnects">↻${p.connects - 1}</span>`);
   if (!p.visible) bits.push('<span class="bad" title="screen off or page in background">hidden</span>');
+  if (p.awake) bits.push('<span class="muted" title="sending keep-awake traffic">awake</span>');
   return bits.join(' ');
 }
 

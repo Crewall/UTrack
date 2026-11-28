@@ -49,7 +49,7 @@ export class Hub {
   private readonly dashes = new Set<WebSocket>();
   private readonly opts: HubOptions;
   private readonly timers: ReturnType<typeof setInterval>[] = [];
-  private pingTimer: ReturnType<typeof setInterval> | null = null;
+  private pingTimer: ReturnType<typeof setTimeout> | null = null;
   private pingHz = 0;
   private pingSeq = 0;
   private readonly bootAt = performance.now();
@@ -76,7 +76,7 @@ export class Hub {
   close(): void {
     this.runner.dispose();
     for (const t of this.timers) clearInterval(t);
-    if (this.pingTimer) clearInterval(this.pingTimer);
+    if (this.pingTimer) clearTimeout(this.pingTimer);
   }
 
   // ---- connections ---------------------------------------------------------
@@ -186,6 +186,9 @@ export class Hub {
           peer.step.framesReceived += Math.max(0, Math.floor(Number(msg.frames) || 0));
         }
         return;
+      case 'awake':
+        peer.awakeAt = Date.now();
+        return;
       case 'vis':
         peer.visible = msg.visible !== false;
         peer.step?.setVisible(peer.visible, performance.now());
@@ -219,8 +222,16 @@ export class Hub {
   setPingHz(hz: number): void {
     if (hz === this.pingHz) return;
     this.pingHz = hz;
-    if (this.pingTimer) clearInterval(this.pingTimer);
-    this.pingTimer = setInterval(() => this.pingAll(), 1000 / hz);
+    if (this.pingTimer) clearTimeout(this.pingTimer);
+    // Random spacing (±35 %): a fixed rhythm can "beat" against the phone's Wi-Fi sleep
+    // cycle and paint a misleading regular pattern into the results.
+    const next = () => {
+      this.pingTimer = setTimeout(() => {
+        this.pingAll();
+        next();
+      }, (1000 / hz) * (0.65 + Math.random() * 0.7));
+    };
+    next();
   }
 
   private pingAll(): void {
@@ -284,6 +295,7 @@ export class Hub {
         connected: p.connected,
         connects: p.connects,
         visible: p.visible,
+        awake: Date.now() - p.awakeAt < 1500,
         live: summarize(p.liveRtt.last(p.kind === 'bot' ? 60 : 150)),
         spark: p.liveRtt.last(60),
         step: live ? live.stats : null,

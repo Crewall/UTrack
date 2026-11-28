@@ -1,18 +1,11 @@
 import type { GameContext, GameRound, GameServer } from '../types.ts';
 import {
-  ARENA, COLORS, COUNTDOWN_MS, F_ALIVE, F_DRAW, GAP_EVERY_MAX_MS, GAP_EVERY_MIN_MS, GAP_MS, MAX_PLAYERS,
-  OVER_MS, SPEED, TICK_HZ, TURN_RATE, WIDTH,
+  ARENA, COLORS, COUNTDOWN_MS, F_ALIVE, F_DRAW, MAX_PLAYERS, OVER_MS, SETTINGS, configFrom,
   type TangleInput, type TangleMsg, type TangleSnapshot,
 } from './shared.ts';
 
 const CELL = 5;
 const GRID = ARENA / CELL;
-const R = WIDTH / 2;
-const STEP = SPEED / TICK_HZ;
-const TURN = TURN_RATE / TICK_HZ;
-/** Own trail cells this many ticks old don't count (they are right under your own head). */
-const SELF_GRACE = Math.ceil((WIDTH + 2 * CELL * Math.SQRT2) / STEP) + 1;
-const ms2ticks = (ms: number) => Math.max(1, Math.round((ms / 1000) * TICK_HZ));
 
 export interface Snake {
   id: string;
@@ -22,6 +15,8 @@ export interface Snake {
   y: number;
   a: number;
   turn: -1 | 0 | 1;
+  /** Highest input sequence number received (lets the phone measure its ping). */
+  ack: number;
   alive: boolean;
   drawing: boolean;
   /** Ticks until the trail toggles between drawing and gap. */
@@ -42,9 +37,25 @@ export class TangleRound implements GameRound {
   private readonly startAt: number;
   private deaths = 0;
   private winner: string | null = null;
+  private readonly cfg: ReturnType<typeof configFrom>;
+  private readonly R: number;
+  private readonly STEP: number;
+  private readonly TURN: number;
+  /** Own trail cells this many ticks old don't count (they are right under your own head). */
+  private readonly SELF_GRACE: number;
+  private readonly gapTicks: number;
+  private readonly gapEveryTicks: number;
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
+    this.cfg = configFrom(ctx.settings);
+    const c = this.cfg;
+    this.R = c.width / 2;
+    this.STEP = c.speed / c.tickHz;
+    this.TURN = c.turnRate / c.tickHz;
+    this.SELF_GRACE = Math.ceil((c.width + 2 * CELL * Math.SQRT2) / this.STEP) + 1;
+    this.gapTicks = Math.max(1, Math.round(c.gapSize / this.STEP));
+    this.gapEveryTicks = Math.max(2, Math.round(c.gapEverySec * c.tickHz));
     this.startAt = ctx.now() + COUNTDOWN_MS;
     this.snakes = this.spawn();
     ctx.setTimeout(() => this.begin(), COUNTDOWN_MS);
@@ -64,27 +75,33 @@ export class TangleRound implements GameRound {
       // Face roughly towards the centre so nobody starts into a wall.
       const a = Math.atan2(ARENA / 2 - y, ARENA / 2 - x) + (rnd() - 0.5) * 1.6;
       placed.push({
-        id: p.id, idx, color: COLORS[idx % COLORS.length], x, y, a, turn: 0,
+        id: p.id, idx, color: COLORS[idx % COLORS.length], x, y, a, turn: 0, ack: 0,
         alive: true, drawing: true, toggleIn: this.nextGapIn(), points: 0, trail: [[i10(x), i10(y)]],
       });
     });
     return placed;
   }
 
+  /** Ticks until the next gap: the set average, randomly 60–140 %. */
   private nextGapIn(): number {
-    return ms2ticks(GAP_EVERY_MIN_MS + this.ctx.random() * (GAP_EVERY_MAX_MS - GAP_EVERY_MIN_MS));
+    return Math.max(2, Math.round(this.gapEveryTicks * (0.6 + this.ctx.random() * 0.8)));
   }
 
   private begin(): void {
     this.stage = 'play';
     this.ctx.broadcast({ t: 'go' } satisfies TangleMsg);
-    this.ctx.setInterval(() => this.step(), 1000 / TICK_HZ);
+    this.ctx.setInterval(() => this.step(), 1000 / this.cfg.tickHz);
   }
 
   onInput(id: string, data: unknown): void {
-    const turn = (data as TangleInput)?.turn;
+    const d = data as TangleInput;
     const s = this.snakes.find((x) => x.id === id);
-    if (s && (turn === -1 || turn === 0 || turn === 1)) s.turn = turn;
+    if (!s || !d) return;
+    // Resends can overtake nothing (one ordered connection), but ignore stale ones anyway.
+    const seq = typeof d.seq === 'number' ? d.seq : s.ack + 1;
+    if (seq < s.ack) return;
+    s.ack = seq;
+    if (d.turn === -1 || d.turn === 0 || d.turn === 1) s.turn = d.turn;
   }
 
   onDisconnect(id: string): void {
@@ -99,15 +116,15 @@ export class TangleRound implements GameRound {
     const moved: { s: Snake; cells: number[] }[] = [];
     for (const s of this.snakes) {
       if (!s.alive) continue;
-      s.a += s.turn * TURN;
+      s.a += s.turn * this.TURN;
       const ox = s.x;
       const oy = s.y;
-      s.x += Math.cos(s.a) * STEP;
-      s.y += Math.sin(s.a) * STEP;
+      s.x += Math.cos(s.a) * this.STEP;
+      s.y += Math.sin(s.a) * this.STEP;
       const wasDrawing = s.drawing;
       if (--s.toggleIn <= 0) {
         s.drawing = !s.drawing;
-        s.toggleIn = s.drawing ? this.nextGapIn() : ms2ticks(GAP_MS);
+        s.toggleIn = s.drawing ? this.nextGapIn() : this.gapTicks;
       }
       const cells = this.cellsAlong(ox, oy, s.x, s.y);
       if (s.drawing) {
@@ -142,7 +159,9 @@ export class TangleRound implements GameRound {
     for (const s of out) this.knockOut(s);
 
     const st: number[] = [];
-    for (const s of this.snakes) st.push(i10(s.x), i10(s.y), (s.alive ? F_ALIVE : 0) | (s.drawing ? F_DRAW : 0));
+    for (const s of this.snakes) {
+      st.push(i10(s.x), i10(s.y), (s.alive ? F_ALIVE : 0) | (s.drawing ? F_DRAW : 0), Math.round(s.a * 1000), s.ack);
+    }
     this.ctx.broadcast({ t: 'tk', n: this.tick, s: st } satisfies TangleMsg);
 
     const alive = this.snakes.filter((s) => s.alive).length;
@@ -153,6 +172,7 @@ export class TangleRound implements GameRound {
   private cellsAlong(x0: number, y0: number, x1: number, y1: number): number[] {
     const len = Math.hypot(x1 - x0, y1 - y0);
     const n = Math.max(1, Math.ceil(len / 2));
+    const R = this.R;
     const set = new Set<number>();
     for (let i = 1; i <= n; i++) {
       const x = x0 + ((x1 - x0) * i) / n;
@@ -171,12 +191,13 @@ export class TangleRound implements GameRound {
   }
 
   private hits(s: Snake, cells: number[]): boolean {
+    const R = this.R;
     if (s.x < R || s.y < R || s.x > ARENA - R || s.y > ARENA - R) return true;
     for (const c of cells) {
       const o = this.owner[c];
       if (o === 0) continue;
       if (o !== s.idx + 1) return true;
-      if (this.stamp[c] < this.tick - SELF_GRACE) return true;
+      if (this.stamp[c] < this.tick - this.SELF_GRACE) return true;
     }
     return false;
   }
@@ -202,7 +223,7 @@ export class TangleRound implements GameRound {
       const ranked = [...this.snakes].sort((a, b) => b.points - a.points || Number(b.alive) - Number(a.alive));
       this.ctx.endRound({
         ranking: ranked.map((s) => ({ id: s.id, points: s.points })),
-        summary: `${this.tick ? Math.round(this.tick / TICK_HZ) : 0} s of tangling`,
+        summary: `${Math.round(this.tick / this.cfg.tickHz)} s of tangling`,
       });
     }, OVER_MS);
   }
@@ -212,11 +233,12 @@ export class TangleRound implements GameRound {
     for (const s of this.snakes) trails[s.id] = s.trail;
     return {
       stage: this.stage,
-      tickHz: TICK_HZ,
+      cfg: { tickHz: this.cfg.tickHz, speed: this.cfg.speed, turnRate: this.cfg.turnRate, width: this.cfg.width, netStats: this.cfg.netStats },
       countdownLeftMs: Math.max(0, Math.round(this.startAt - this.ctx.now())),
       tick: this.tick,
       players: this.snakes.map((s) => ({
-        id: s.id, color: s.color, x: i10(s.x), y: i10(s.y), alive: s.alive, drawing: s.drawing, points: s.points,
+        id: s.id, color: s.color, x: i10(s.x), y: i10(s.y), a: Math.round(s.a * 1000),
+        alive: s.alive, drawing: s.drawing, points: s.points,
       })),
       trails,
       winner: this.winner,
@@ -231,6 +253,7 @@ export const tangle: GameServer = {
     tagline: 'Steer your line, cut others off. Mind the gaps.',
     minPlayers: 1,
     maxPlayers: MAX_PLAYERS,
+    settings: SETTINGS,
   },
   startRound: (ctx) => new TangleRound(ctx),
 };

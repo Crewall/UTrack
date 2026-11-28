@@ -88,3 +88,21 @@ test('reflex: a flash closes after the tap window even if someone never taps', (
   assert.equal(snap.stage, 'result');
   assert.equal(snap.totals.a, 5);
 });
+
+test('reflex: admin settings change flashes, points and penalty', async () => {
+  const { fakeCtx } = await import('./helpers/fakeCtx.ts');
+  const f = fakeCtx([{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], 5, { flashes: 2, placePoints: '10, 4', falseStartPenalty: 3, minWaitSec: 1, maxWaitSec: 1, tapWindowSec: 2 });
+  const round = reflex.startRound(f.ctx);
+  assert.equal((round.snapshot(null) as { of: number }).of, 2);
+  for (let i = 1; i <= 2; i++) {
+    f.advance(i === 1 ? 2000 : 2800); // intro / result pause
+    if (i === 2) round.onInput('b', { flash: 2, ms: null, early: true });
+    f.advance(1000); // wait -> go
+    round.onInput('a', { flash: i, ms: 300, early: false });
+    if (i === 1) round.onInput('b', { flash: 1, ms: 400, early: false });
+  }
+  f.advance(5000);
+  const r = f.result()!;
+  assert.ok(r, 'ended after 2 flashes');
+  assert.deepEqual(r.ranking.map((x) => [x.id, x.points]), [['a', 20], ['b', 1]]); // b: 4 - 3
+});

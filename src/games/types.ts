@@ -28,6 +28,8 @@ export interface SettingDef {
   default: number | string | string[] | boolean;
   min?: number;
   max?: number;
+  /** Number granularity (default 1 = whole numbers), e.g. 0.5. */
+  step?: number;
   help?: string;
 }
 

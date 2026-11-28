@@ -33,6 +33,8 @@ export type C2S =
   | { t: 'input'; seq: number }
   | { t: 'report'; stepId: number; frames: number; gaps: number[]; net: number[]; inLat: number[] }
   | { t: 'vis'; visible: boolean }
+  /** Tiny filler traffic (20/s) that keeps the phone's Wi-Fi from dozing; for comparison. */
+  | { t: 'awake' }
   | { t: 'rename'; name: string }
   | { t: 'start'; preset: string }
   | { t: 'stop' }
@@ -49,6 +51,8 @@ export interface PeerView {
   connected: boolean;
   connects: number;
   visible: boolean;
+  /** Phone is sending keep-awake traffic. */
+  awake: boolean;
   /** Pings of the last ~30 s. */
   live: Summary | null;
   /** Newest ping samples for the sparkline. */

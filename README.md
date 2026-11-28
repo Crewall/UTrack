@@ -84,6 +84,12 @@ printed in the server window).
 - **Game time** (default *off*): time windows and weekdays, again `off` / `soft` / `hard`.
 - **Rules never cut a running round.** They apply when joining, starting, and before the next round.
 - **Open games** can be ended from here.
+- **Game settings** for each game:
+  - Tangle: speed, turning radius, line thickness, gap frequency and length, updates per second, network stats on the phones.
+  - Reflex: flashes per round, points per place, false-start penalty, waiting times, tap window.
+  - Moles: spots, meeting point, timings.
+
+  Changes apply from the next round.
 - **Usage**: anonymous totals per day (players, minutes). There is deliberately no per-person view.
 
 ### What is stored, and why it can't be used against anyone
@@ -115,6 +121,11 @@ Measures whether the office network is fast enough for real-time games.
 | Idle ping (30 s) | 5 pings/s. Base latency (phones in power-save often look worse here) |
 | Game 30 Hz / 60 Hz (40 s each) | Game-like traffic both ways, like a real action game |
 | Stress (optional) | 60/s with 2 KB frames. Does the Wi-Fi cope with everyone at once? |
+
+**Keep Wi-Fi awake** (switch on the test page): idle phones put their Wi-Fi to sleep between
+data, which adds up to ~100–300 ms to a single ping and gives a regular up-and-down pattern.
+Switch it on to send a little traffic like a game does, and watch the ping drop. Games keep the
+Wi-Fi awake by themselves while you play.
 
 **GOOD** means ping p95 ≤ 40 ms, p99 ≤ 80 ms, no spike over 300 ms, input delay p95 ≤ 60 ms,
 ≤ 0.5% stalled frames. **OK** is playable with smoothing. **BAD** means real-time action games would suffer.

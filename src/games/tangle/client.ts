@@ -1,7 +1,22 @@
+// Tangle on the phone / big screen.
+//
+// Smoothness: every line is drawn from its newest server position and moved
+// forward on the phone's own clock (dead reckoning), so motion never stops when
+// an update is a bit late. Your own line is predicted further ahead by your ping,
+// using exactly when you pressed and released, so steering reacts instantly.
+// The server stays the judge: every update corrects the picture.
+
 import type { ViewFactory } from '../types.ts';
-import { ARENA, F_ALIVE, F_DRAW, WIDTH, type TangleMsg, type TangleSnapshot } from './shared.ts';
+import {
+  ARENA, F_ALIVE, F_DRAW, INPUT_RESEND_MS, STRIDE, extrapolate, predictOwn,
+  type TangleMsg, type TangleSnapshot,
+} from './shared.ts';
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+/** Keep moving at most this long without news from the server, then wait. */
+const MAX_COAST_MS = 300;
+/** Never predict own line further ahead than this (very bad ping). */
+const MAX_LEAD_MS = 250;
 
 interface PState {
   id: string;
@@ -9,18 +24,24 @@ interface PState {
   color: string;
   alive: boolean;
   points: number;
-  /** Last confirmed position (x10) and the newest one; the segment between is drawn smoothly. */
-  from: [number, number];
-  to: [number, number];
-  drawSeg: boolean;
+  /** Newest server position (x10) and heading (radians). */
+  x: number;
+  y: number;
+  a: number;
+  /** Estimated steering of other players: radians per tick, from the last two updates. */
+  turn: number;
   drawing: boolean;
   trails: number[][];
 }
 
 export const tangleView: ViewFactory = (ctx, raw) => {
   const snap = raw as TangleSnapshot;
+  const cfg = snap.cfg;
+  const tickMs = 1000 / cfg.tickHz;
+  const stepX10 = (cfg.speed / cfg.tickHz) * 10;
+  const turnPerTick = cfg.turnRate / cfg.tickHz;
+  const widthX10 = cfg.width * 10;
   const names = new Map(ctx.players.map((p) => [p.id, p.name]));
-  const tickMs = 1000 / snap.tickHz;
   let stage = snap.stage;
   let countdownEnd = performance.now() + snap.countdownLeftMs;
   let winner: string | null = snap.winner;
@@ -32,21 +53,31 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     color: p.color,
     alive: p.alive,
     points: p.points,
-    from: [p.x, p.y],
-    to: [p.x, p.y],
-    drawSeg: false,
+    x: p.x,
+    y: p.y,
+    a: p.a / 1000,
+    turn: 0,
     drawing: p.drawing,
     trails: (snap.trails[p.id] ?? []).map((l) => [...l]),
   }));
-  const mine = ps.find((p) => p.id === ctx.me);
+  const myIdx = ps.findIndex((p) => p.id === ctx.me);
+  const mine = myIdx >= 0 ? ps[myIdx] : null;
   /** Knocked out (the final position update still follows, so 'alive' changes with it). */
   const outIds = new Set(ps.filter((p) => !p.alive).map((p) => p.id));
+
+  // ---- network measurements (own ping from input acknowledgements) ----------
+  let rtt: number | null = null;
+  let lastAck = 0;
+  let lateTicks = 0;
+  let worstGap = 0;
+  const sentAt = new Map<number, number>();
 
   // ---- DOM ------------------------------------------------------------------
   const el = document.createElement('div');
   el.className = 'tg';
   el.innerHTML = `
     <div class="tg-arena"><canvas></canvas><div class="tg-over"></div>
+      ${cfg.netStats ? '<div class="tg-net"></div>' : ''}
       ${ctx.me ? '<div class="tg-hint"><span>◀ hold</span><span>hold ▶</span></div>' : ''}</div>
     <ul class="tg-score"></ul>`;
   ctx.root.appendChild(el);
@@ -54,21 +85,22 @@ export const tangleView: ViewFactory = (ctx, raw) => {
   const canvas = el.querySelector('canvas')!;
   const over = el.querySelector<HTMLElement>('.tg-over')!;
   const score = el.querySelector<HTMLElement>('.tg-score')!;
+  const net = el.querySelector<HTMLElement>('.tg-net');
   const g = canvas.getContext('2d')!;
   const trailCanvas = document.createElement('canvas');
   const tg = trailCanvas.getContext('2d')!;
   let px = 0; // canvas size in device pixels
   let k = 0; // device pixels per x10 unit
 
-  function stroke(c: CanvasRenderingContext2D, color: string, pts: number[], from = 0): void {
-    if (pts.length - from < 4) return;
+  function stroke(c: CanvasRenderingContext2D, color: string, pts: number[]): void {
+    if (pts.length < 4) return;
     c.strokeStyle = color;
-    c.lineWidth = WIDTH * 10 * k;
+    c.lineWidth = widthX10 * k;
     c.lineCap = 'round';
     c.lineJoin = 'round';
     c.beginPath();
-    c.moveTo(pts[from] * k, pts[from + 1] * k);
-    for (let i = from + 2; i < pts.length; i += 2) c.lineTo(pts[i] * k, pts[i + 1] * k);
+    c.moveTo(pts[0] * k, pts[1] * k);
+    for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i] * k, pts[i + 1] * k);
     c.stroke();
   }
 
@@ -110,74 +142,73 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     }
     over.innerHTML = text;
     over.hidden = !text;
-  }
-
-  // ---- render loop ------------------------------------------------------------
-  let raf = 0;
-  function frame(): void {
-    raf = requestAnimationFrame(frame);
-    if (!px) resize();
-    if (!px) return;
-    const now = performance.now();
-    g.clearRect(0, 0, px, px);
-    g.drawImage(trailCanvas, 0, 0);
-    const t = Math.min(1, (now - lastTickAt) / tickMs);
-    for (const p of ps) {
-      const x = p.from[0] + (p.to[0] - p.from[0]) * t;
-      const y = p.from[1] + (p.to[1] - p.from[1]) * t;
-      if (p.drawSeg) stroke(g, p.color, [p.from[0], p.from[1], x, y]);
-      g.fillStyle = p.alive ? p.color : '#666';
-      g.beginPath();
-      g.arc(x * k, y * k, (WIDTH * 10 * k) * (p.id === ctx.me ? 1.1 : 0.95), 0, Math.PI * 2);
-      g.fill();
-      if (p.id === ctx.me && p.alive && stage !== 'over') {
-        g.strokeStyle = p.color;
-        g.lineWidth = 2 * (window.devicePixelRatio || 1);
-        g.beginPath();
-        g.arc(x * k, y * k, WIDTH * 10 * k * 2.2, 0, Math.PI * 2);
-        g.stroke();
-      }
+    if (net) {
+      net.textContent = `${rtt === null ? 'ping –' : `ping ${Math.round(rtt)} ms`} · late updates ${lateTicks} · worst gap ${Math.round(worstGap)} ms`;
     }
-    renderOverlay(now);
   }
 
-  // ---- input ------------------------------------------------------------------
-  let left = 0;
-  let right = 0;
-  let sent = 0;
+  // ---- steering ----------------------------------------------------------------
+  let keyL = false;
+  let keyR = false;
+  let turn: -1 | 0 | 1 = 0;
+  let seq = 0;
+  /** When the steering changed (phone clock): the prediction replays it exactly. */
+  const history: { t: number; turn: -1 | 0 | 1 }[] = [{ t: 0, turn: 0 }];
   const pointers = new Map<number, 'l' | 'r'>();
-  function sendTurn(): void {
-    const turn = (right > 0 ? 1 : 0) - (left > 0 ? 1 : 0);
-    if (turn === sent) return;
-    sent = turn;
-    ctx.send({ turn });
+
+  function turnAt(t: number): number {
+    let v = history[0].turn;
+    for (const h of history) {
+      if (h.t > t) break;
+      v = h.turn;
+    }
+    return v;
   }
-  function recount(): void {
-    left = [...pointers.values()].filter((s) => s === 'l').length;
-    right = pointers.size - left;
-    sendTurn();
+
+  function send(): void {
+    if (!ctx.me) return;
+    const now = performance.now();
+    seq++;
+    sentAt.set(seq, now);
+    ctx.send({ turn, seq });
   }
+
+  function updateTurn(): void {
+    const l = keyL || [...pointers.values()].includes('l');
+    const r = keyR || [...pointers.values()].includes('r');
+    const next = ((r ? 1 : 0) - (l ? 1 : 0)) as -1 | 0 | 1;
+    if (next === turn) return;
+    turn = next;
+    const now = performance.now();
+    history.push({ t: now, turn });
+    while (history.length > 2 && history[1].t < now - 2000) history.shift();
+    send();
+  }
+
+  // Resending keeps the phone's Wi-Fi from dozing off (that caused the stall on each new press).
+  const resend = window.setInterval(() => {
+    if (stage === 'play' && mine?.alive) send();
+  }, INPUT_RESEND_MS);
+
   const onDown = (e: PointerEvent) => {
     if (!ctx.me) return;
     e.preventDefault();
     const r = el.getBoundingClientRect();
     pointers.set(e.pointerId, e.clientX - r.left < r.width / 2 ? 'l' : 'r');
-    recount();
+    updateTurn();
   };
   const onUp = (e: PointerEvent) => {
-    if (pointers.delete(e.pointerId)) recount();
+    if (pointers.delete(e.pointerId)) updateTurn();
   };
-  const keys = new Set<string>();
   const onKey = (e: KeyboardEvent) => {
     if (!ctx.me) return;
-    const k2 = e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' ? 'l' : e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D' ? 'r' : null;
-    if (!k2) return;
+    const side = e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' ? 'l' : e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D' ? 'r' : null;
+    if (!side) return;
     e.preventDefault();
-    if (e.type === 'keydown') keys.add(k2);
-    else keys.delete(k2);
-    left = (keys.has('l') ? 1 : 0) + [...pointers.values()].filter((s) => s === 'l').length;
-    right = (keys.has('r') ? 1 : 0) + [...pointers.values()].filter((s) => s === 'r').length;
-    sendTurn();
+    const down = e.type === 'keydown';
+    if (side === 'l') keyL = down;
+    else keyR = down;
+    updateTurn();
   };
   el.addEventListener('pointerdown', onDown);
   el.addEventListener('pointerup', onUp);
@@ -186,9 +217,95 @@ export const tangleView: ViewFactory = (ctx, raw) => {
   window.addEventListener('keydown', onKey);
   window.addEventListener('keyup', onKey);
 
+  // ---- render loop ------------------------------------------------------------
+  /** Path from the newest server position to where the line is shown now. */
+  function livePath(p: PState, now: number): number[] {
+    if (stage !== 'play' || !p.alive) return [];
+    const sinceTick = Math.min(now - lastTickAt, MAX_COAST_MS);
+    if (p !== mine) return extrapolate(p.x, p.y, p.a, p.turn, stepX10, sinceTick / tickMs);
+    // Own line: shown where the server will have it when what we send now arrives.
+    const lead = Math.min(rtt ?? 0, MAX_LEAD_MS);
+    return predictOwn(p.x, p.y, p.a, turnAt, lastTickAt, lastTickAt + sinceTick, lead, tickMs, stepX10, turnPerTick);
+  }
+
+  let raf = 0;
+  function frame(): void {
+    raf = requestAnimationFrame(frame);
+    if (!px) resize();
+    if (!px) return;
+    const now = performance.now();
+    g.clearRect(0, 0, px, px);
+    g.drawImage(trailCanvas, 0, 0);
+    for (const p of ps) {
+      const path = livePath(p, now);
+      if (p.drawing && path.length) stroke(g, p.color, [p.x, p.y, ...path]);
+      const hx = path.length ? path[path.length - 2] : p.x;
+      const hy = path.length ? path[path.length - 1] : p.y;
+      g.fillStyle = p.alive ? p.color : '#666';
+      g.beginPath();
+      g.arc(hx * k, hy * k, widthX10 * k * (p === mine ? 1.1 : 0.95), 0, Math.PI * 2);
+      g.fill();
+      if (p === mine && p.alive && stage !== 'over') {
+        g.strokeStyle = p.color;
+        g.lineWidth = 2 * (window.devicePixelRatio || 1);
+        g.beginPath();
+        g.arc(hx * k, hy * k, widthX10 * k * 2.2, 0, Math.PI * 2);
+        g.stroke();
+      }
+    }
+    renderOverlay(now);
+  }
+
   renderScore();
   resize();
   raf = requestAnimationFrame(frame);
+
+  function onTick(m: Extract<TangleMsg, { t: 'tk' }>): void {
+    const now = performance.now();
+    if (stage === 'play') {
+      const gap = now - lastTickAt;
+      if (gap > tickMs * 2.5) lateTicks++;
+      if (gap > worstGap) worstGap = gap;
+    }
+    stage = 'play';
+    ps.forEach((p, i) => {
+      const o = i * STRIDE;
+      const x = m.s[o];
+      const y = m.s[o + 1];
+      const f = m.s[o + 2];
+      const a = m.s[o + 3] / 1000;
+      const moved = x !== p.x || y !== p.y;
+      const draw = (f & F_DRAW) !== 0 && moved;
+      if (draw) {
+        if (!p.drawing || p.trails.length === 0) p.trails.push([p.x, p.y]);
+        p.trails[p.trails.length - 1].push(x, y);
+        stroke(tg, p.color, [p.x, p.y, x, y]);
+      }
+      let d = a - p.a;
+      while (d > Math.PI) d -= 2 * Math.PI;
+      while (d < -Math.PI) d += 2 * Math.PI;
+      p.turn = Math.max(-turnPerTick, Math.min(turnPerTick, d));
+      p.x = x;
+      p.y = y;
+      p.a = a;
+      p.drawing = (f & F_DRAW) !== 0;
+      p.alive = (f & F_ALIVE) !== 0;
+      if (p === mine) {
+        const ack = m.s[o + 4];
+        if (ack > lastAck) {
+          const at = sentAt.get(ack);
+          // The server answers with its next tick: on average half a tick after receiving.
+          if (at !== undefined) {
+            const sample = Math.max(0, now - at - tickMs / 2);
+            rtt = rtt === null ? sample : rtt * 0.8 + sample * 0.2;
+          }
+          for (const s of sentAt.keys()) if (s <= ack) sentAt.delete(s);
+          lastAck = ack;
+        }
+      }
+    });
+    lastTickAt = now;
+  }
 
   return {
     onMessage(raw) {
@@ -197,29 +314,11 @@ export const tangleView: ViewFactory = (ctx, raw) => {
         case 'go':
           stage = 'play';
           countdownEnd = performance.now();
-          break;
-        case 'tk': {
-          stage = 'play';
-          ps.forEach((p, i) => {
-            const x = m.s[i * 3];
-            const y = m.s[i * 3 + 1];
-            const f = m.s[i * 3 + 2];
-            // Commit the segment that has just been fully shown.
-            if (p.drawSeg) stroke(tg, p.color, [p.from[0], p.from[1], p.to[0], p.to[1]]);
-            const draw = (f & F_DRAW) !== 0 && (p.alive || (f & F_ALIVE) !== 0) && (x !== p.to[0] || y !== p.to[1]);
-            if (draw) {
-              if (!p.drawing || p.trails.length === 0) p.trails.push([p.to[0], p.to[1]]);
-              p.trails[p.trails.length - 1].push(x, y);
-            }
-            p.drawing = (f & F_DRAW) !== 0;
-            p.drawSeg = draw;
-            p.from = p.to;
-            p.to = [x, y];
-            p.alive = (f & F_ALIVE) !== 0;
-          });
           lastTickAt = performance.now();
           break;
-        }
+        case 'tk':
+          onTick(m);
+          break;
         case 'out': {
           for (const p of ps) p.points = m.points[p.id] ?? p.points;
           outIds.add(m.id);
@@ -240,6 +339,7 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     },
     destroy() {
       cancelAnimationFrame(raf);
+      clearInterval(resend);
       ro.disconnect();
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKey);

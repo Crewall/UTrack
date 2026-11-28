@@ -29,7 +29,9 @@ Answers the question "is the network suitable?" with real numbers.
 - [x] Dashboard on the PC: all devices at once, export results (JSON/CSV, also auto-saved)
 - [x] Verdict per device and overall: GOOD / OK / BAD with reasons
 - [x] Windows: start.bat, firewall-allow.bat, test checklist in the README
-- [ ] **Run the test in the office** → decide on tick rate and smoothing for Phase 3
+- [x] First office test: ping fine, idle pings show a regular "beat" (phone Wi-Fi power saving)
+- [x] Random ping spacing (no beat artefacts) and a "Keep Wi-Fi awake" switch to compare
+- [ ] Run the Full test with several phones → choose updates per second for Tangle
 
 ## Phase 1 — Core frame  ✅ *built, needs RL testing*
 - [x] Identity: nickname + random device token (no passwords, no accounts)
@@ -39,7 +41,7 @@ Answers the question "is the network suitable?" with real numbers.
 - [x] Reconnect handling: page reconnects by itself and returns into the running round (state snapshot)
 - [x] Spectator mode: any browser (PC / TV) can watch; late joiners watch until the next round
 - [x] Minigame plugin API (`GameServer` / `GameContext` on the server, `ViewFactory` in the browser)
-- [x] Sample game **Reflex** (latency-fair: reaction time measured on the phone)
+- [x] Sample game **Reflex** (latency-fair: reaction time measured on the phone); admin settings for flashes, points, penalty, timings
 - [x] A crashing game only cancels its round, never the server
 - [x] Admin page (`/admin`, key-protected from other devices): open games, rules, anonymous usage
 
@@ -56,7 +58,11 @@ Answers the question "is the network suitable?" with real numbers.
 - [x] Server-authoritative simulation, 30 Hz ticks, order-independent collision grid, random trail gaps
 - [x] Phone = left/right controller (hold left/right half), PC/TV = big screen; arrow keys on a PC
 - [x] Client-side smoothing (interpolated between ticks), ping shown in the header
-- [ ] After the network test: 30 Hz or 60 Hz (`TICK_HZ`), and whether own-line prediction is needed
+- [x] Admin settings: speed, turning radius, line thickness, gap frequency and length, updates per second
+- [x] After the first test (input lag, line stopping on each press): own line predicted on the phone (steering is instant),
+      all lines keep moving between late updates, phones resend steering 20×/s to keep Wi-Fi awake
+- [x] Optional on-screen network stats (ping, late updates, worst gap) for testing
+- [ ] Check in the office that the stall on each press is gone; then choose 30 or 60 updates per second
 
 ## Phase 4 — Android app (APK) + local updates  ✅ *built and compiled, needs testing on real phones*
 - [x] Thin native shell (plain Java WebView, no extra libraries): all game code still comes from the office PC
@@ -79,6 +85,7 @@ Answers the question "is the network suitable?" with real numbers.
 - [x] Report / emergency meetings, voting on the phone, optional role reveal, time limit
 - [x] Admin-editable game settings (spots, meeting point, timings) and printable spot cards
 - [ ] Balance after the first games (cooldown, meeting length, tasks per player)
+- [ ] Rename the game (new name to be chosen)
 
 ---
 

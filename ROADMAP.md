@@ -68,6 +68,11 @@ Answers the question "is the network suitable?" with real numbers.
 - [x] Optional on-screen network stats (ping, late updates, worst gap) for testing
 - [x] Map choice: square or circle; optional border jump (square: opposite edge; circle: opposite point, same direction)
 - [x] Jump-back guard: a head never moves backwards for a frame when an update arrives late (the smoothing attempt was reverted)
+- [x] Steering timing setting: *exact* (inputs carry their moment, server applies them in fractions of a tick,
+      late ones are caught up; phone prediction matches the server, corrections fade out) vs classic *by arrival*
+- [x] Soft start setting: turning builds up over the first ms of a press (finer taps)
+- [x] Network chart: press length bands, ping of press messages, late inputs and how far ahead inputs are scheduled
+- [ ] Compare *by arrival* and *exact* timing on real phones in the office; keep the better one as default
 - [ ] Check in the office that the stall on each press is gone; then choose 30 or 60 updates per second
 - [ ] Later: big map with a camera that follows your own line (until near the border)
 

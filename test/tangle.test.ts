@@ -188,3 +188,119 @@ test('phones split a path at the border the same way', async () => {
   assert.deepEqual(pieces[0], [9950, 5000, 9990, 5000, 10030, 5000]);
   assert.deepEqual(pieces[1].slice(-2), [70, 5000]);
 });
+
+// ---- exact timing and soft start ------------------------------------------------
+
+test('soft start: turning builds up, a long hold loses only half the build-up time', async () => {
+  const { rampInt, SOFT_FLOOR } = await import('../src/games/tangle/shared.ts');
+  assert.equal(rampInt(0, 3, 0), 3, 'off: full turning');
+  assert.ok(Math.abs(rampInt(0, 1, 4) - (SOFT_FLOOR + (1 - SOFT_FLOOR) / 8)) < 1e-9, 'first tick of a 4-tick soft start');
+  const parts = rampInt(0, 2.5, 4) + rampInt(2.5, 10, 4);
+  assert.ok(Math.abs(parts - rampInt(0, 10, 4)) < 1e-9, 'adds up');
+  assert.ok(Math.abs(rampInt(0, 10, 4) - (10 - 4 * (1 - SOFT_FLOOR) / 2)) < 1e-9);
+});
+
+test('steering log: a short tap counts in fractions of a tick; folding keeps the total', async () => {
+  const { SteerLog } = await import('../src/games/tangle/shared.ts');
+  const log = new SteerLog(0);
+  log.add(10.2, 1);
+  log.add(10.5, 0);
+  log.add(10.6, 0); // repeat: nothing changes
+  log.add(12, -1);
+  assert.ok(Math.abs(log.sum(11) - 0.3) < 1e-9, `tap of 0.3 tick (${log.sum(11)})`);
+  assert.ok(Math.abs(log.sum(13.5) - (0.3 - 1.5)) < 1e-9);
+  log.fold(11);
+  assert.ok(Math.abs(log.sum(13.5) - (0.3 - 1.5)) < 1e-9, 'same after folding');
+  log.fold(12.5);
+  assert.ok(Math.abs(log.sum(14) - (0.3 - 2)) < 1e-9, 'fold inside a press');
+});
+
+function exactSetup() {
+  const { f, round } = setup([{ id: 'a', name: 'A' }], { timing: 'exact' });
+  const [a] = round.snakes;
+  Object.assign(a, { x: 300, y: 500, a: 0, toggleIn: 1e9 });
+  f.advance(COUNTDOWN_MS);
+  return { f, round, a };
+}
+
+test('exact timing: steady tick clock, a short tap turns exactly its length', () => {
+  const { f, round, a } = exactSetup();
+  f.advance(2000);
+  assert.equal(round.tick, 60, 'exactly 30 ticks per second');
+  const TURN = 110 / 37 / TICK_HZ;
+  const before = a.a;
+  // A 12 ms tap (0.36 tick), scheduled a tick ahead.
+  round.onInput('a', { turn: 1, seq: 1, at: round.tick + 1.2 });
+  round.onInput('a', { turn: 0, seq: 2, at: round.tick + 1.56 });
+  f.advance(200);
+  assert.ok(Math.abs(a.a - before - 0.36 * TURN) < 1e-9, `turned ${((a.a - before) / TURN).toFixed(3)} ticks`);
+  assert.equal(a.late, 0);
+});
+
+test('exact timing: a press that arrives late is caught up, the total turn stays right', () => {
+  const { f, round, a } = exactSetup();
+  f.advance(500);
+  const TURN = 110 / 37 / TICK_HZ;
+  const before = a.a;
+  // Pressed for 3 ticks, but the message comes 4 ticks late (Wi-Fi held it).
+  const at = round.tick - 4;
+  round.onInput('a', { turn: -1, seq: 1, at });
+  round.onInput('a', { turn: 0, seq: 2, at: at + 3 });
+  assert.equal(a.late, 2);
+  f.advance(1000 / TICK_HZ + 1);
+  assert.ok(Math.abs(a.a - before + 2 * TURN) < 1e-9, 'catching up at double speed');
+  f.advance(200);
+  assert.ok(Math.abs(a.a - before + 3 * TURN) < 1e-9, `total ${((a.a - before) / TURN).toFixed(3)} ticks`);
+  const sl = f.msgs('sl', 'a').at(-1);
+  assert.ok(sl && sl.slack < 0 && sl.late === 2, 'the phone hears that its inputs came late');
+});
+
+test('exact timing: the phone prediction matches what the server then does', async () => {
+  const { SteerLog, predictExact } = await import('../src/games/tangle/shared.ts');
+  const { f, round } = exactSetup();
+  const phoneLog = new SteerLog(0);
+  const step = (110 / TICK_HZ) * 10;
+  const tpt = 110 / 37 / TICK_HZ;
+  // The phone schedules inputs 2.3 ticks ahead: taps and holds of various lengths.
+  const plan: [number, -1 | 0 | 1][] = [[0.17, 1], [0.21, 0], [0.4, -1], [0.75, 0], [0.9, 1], [0.93, 0], [1.2, 1], [1.6, -1], [1.7, 0]];
+  let seq = 0;
+  const states: number[][] = [];
+  for (let ms = 0; ms < 2200; ms += 5) {
+    for (const [t, turn] of plan) {
+      if (Math.abs(t * 1000 - ms) < 2.5) {
+        const at = phoneLog.add(f.time() / (1000 / TICK_HZ) - COUNTDOWN_MS / (1000 / TICK_HZ) + 2.3, turn);
+        round.onInput('a', { turn, seq: ++seq, at });
+      }
+    }
+    f.advance(5);
+    const tk = f.msgs('tk').at(-1);
+    if (tk && !states[tk.n]) states[tk.n] = tk.s;
+  }
+  let worst = 0;
+  for (let n = 5; n + 3 < states.length; n++) {
+    const s = states[n];
+    const pts = predictExact(s[0], s[1], s[3] / 1000, s[5] / 1000, n, n + 3, (t) => phoneLog.sum(t), step, tpt);
+    const truth = states[n + 3];
+    worst = Math.max(worst, Math.hypot(pts[pts.length - 2] - truth[0], pts[pts.length - 1] - truth[1]));
+  }
+  assert.ok(worst < 1.5, `worst error ${(worst / 10).toFixed(3)} units (x10 rounding only)`);
+});
+
+test('soft start by arrival: a one-tick press turns less, a long hold almost the same', () => {
+  const TURN = 110 / 37 / TICK_HZ;
+  const turned = (soft: number, ticks: number) => {
+    const { f, round } = setup([{ id: 'a', name: 'A' }], { softStart: soft });
+    const [a] = round.snakes;
+    Object.assign(a, { x: 300, y: 500, a: 0, toggleIn: 1e9 });
+    f.advance(COUNTDOWN_MS + 5);
+    const before = a.a;
+    round.onInput('a', { turn: 1, seq: 1 });
+    f.advance(ticks * (1000 / TICK_HZ));
+    round.onInput('a', { turn: 0, seq: 2 });
+    f.advance(200);
+    return (a.a - before) / TURN;
+  };
+  assert.ok(Math.abs(turned(0, 1) - 1) < 1e-6);
+  assert.ok(turned(100, 1) < 0.4, `soft: ${turned(100, 1).toFixed(2)} tick`);
+  assert.ok(Math.abs(turned(100, 20) - (20 - 3 * 0.75 / 2)) < 1e-6, `long hold: ${turned(100, 20).toFixed(2)}`);
+});

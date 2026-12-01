@@ -32,6 +32,12 @@ export const SETTINGS: SettingDef[] = [
   { key: 'gapEverySec', label: 'A gap about every … seconds', type: 'number', default: 2.5, min: 0.5, max: 15, step: 0.5 },
   { key: 'gapSize', label: 'Gap length (arena units)', type: 'number', default: 30, min: 10, max: 150 },
   { key: 'tickHz', label: 'Updates per second (30 is safe; 60 if the network test said GOOD at 60 Hz)', type: 'number', default: 30, min: 15, max: 60 },
+  {
+    key: 'timing', label: 'Steering timing', type: 'choice', default: 'arrival',
+    options: [{ value: 'arrival', label: 'By arrival (classic)' }, { value: 'exact', label: 'Exact (new)' }],
+    help: 'By arrival: lines turn when your press reaches the PC. Exact: at the moment you pressed, measured in fractions of an update, so Wi-Fi delays don\'t change your line.',
+  },
+  { key: 'softStart', label: 'Soft start: turning builds up over the first … ms of a press (0 = off; finer taps)', type: 'number', default: 0, min: 0, max: 300, step: 10 },
   { key: 'netStats', label: 'Show network stats on the phones (ping, late updates)', type: 'bool', default: false },
 ];
 
@@ -46,6 +52,10 @@ export interface TangleConfig {
   turnRate: number;
   width: number;
   netStats: boolean;
+  /** Exact steering timing (inputs carry the moment they apply to). */
+  exact: boolean;
+  /** Soft start length in ms (0 = off). */
+  softMs: number;
 }
 
 export function configFrom(s: Record<string, unknown>): TangleConfig & { gapEverySec: number; gapSize: number } {
@@ -59,6 +69,8 @@ export function configFrom(s: Record<string, unknown>): TangleConfig & { gapEver
     turnRate: speed / num('turnRadius', 37),
     width: num('width', 7),
     netStats: s.netStats === true,
+    exact: s.timing === 'exact',
+    softMs: Math.max(0, num('softStart', 0)),
     gapEverySec: num('gapEverySec', 2.5),
     gapSize: num('gapSize', 30),
   };
@@ -127,8 +139,11 @@ export function wrapPolylines(shape: MapShape, x0: number, y0: number, path: rea
 /** Flags per player in a tick message. */
 export const F_ALIVE = 1;
 export const F_DRAW = 2;
-/** Numbers per player in a tick message: x, y, flags, angle (milliradians), last input seq received. */
-export const STRIDE = 5;
+/**
+ * Numbers per player in a tick message: x, y, flags, angle (milliradians), last input seq received,
+ * steering done so far (exact timing only, in thousandths of a full-turn tick; 0 otherwise).
+ */
+export const STRIDE = 6;
 
 export interface TanglePlayer {
   id: string;
@@ -160,10 +175,144 @@ export type TangleMsg =
   /** n = tick number, s = STRIDE numbers per player in snapshot order. */
   | { t: 'tk'; n: number; s: number[] }
   | { t: 'out'; id: string; place: number; points: Record<string, number> }
+  /**
+   * Exact timing, to one phone: the input that had the least time to spare in the last few
+   * ticks (slack in ticks; negative = it came too late) and how many came too late so far.
+   */
+  | { t: 'sl'; seq: number; slack: number; late: number }
   | { t: 'over'; winner: string | null };
 
-/** turn: -1 = left, 0 = straight, 1 = right. seq grows with every message (resends too). */
-export type TangleInput = { turn: -1 | 0 | 1; seq: number };
+/**
+ * turn: -1 = left, 0 = straight, 1 = right. seq grows with every message (resends too).
+ * at (exact timing only): the server tick, with fraction, from which this steering applies.
+ */
+export type TangleInput = { turn: -1 | 0 | 1; seq: number; at?: number };
+
+// ---- exact timing and soft start ---------------------------------------------
+
+/** Soft start: turning begins at this share of full speed and builds up to full. */
+export const SOFT_FLOOR = 0.25;
+/** A late press is caught up at most this much faster than normal turning. */
+export const CATCH_UP = 2;
+/** Inputs later than this many ticks count as arriving now (the server keeps no older history). */
+export const MAX_LATE_TICKS = 10;
+/** Inputs for more than this many ticks ahead are pulled in (a confused phone clock). */
+export const MAX_AHEAD_TICKS = 30;
+
+/**
+ * How much turning happens between `u0` and `u1` ticks after a press started, in
+ * full-turn ticks (1 = one tick of full turning). With soft start, turning grows
+ * from SOFT_FLOOR to full over `soft` ticks.
+ */
+export function rampInt(u0: number, u1: number, soft: number): number {
+  if (u1 <= u0) return 0;
+  if (soft <= 0) return u1 - u0;
+  const F = (u: number) => (u >= soft
+    ? (soft * (1 + SOFT_FLOOR)) / 2 + (u - soft)
+    : SOFT_FLOOR * u + ((1 - SOFT_FLOOR) * u * u) / (2 * soft));
+  return F(Math.max(0, u1)) - F(Math.max(0, u0));
+}
+
+/**
+ * Exact timing: the steering timeline of one player, on the server's tick clock.
+ * The phone and the server keep the same log (the phone writes it, the server receives
+ * it), so both work out exactly the same turning. Entries arrive in time order.
+ */
+export class SteerLog {
+  private readonly soft: number;
+  /** Everything before baseT is folded into these. */
+  private baseT = 0;
+  private baseSum = 0;
+  private baseTurn = 0;
+  private baseStart = 0;
+  private list: { at: number; turn: number }[] = [];
+  private lastAt = 0;
+  private lastTurn = 0;
+
+  /** soft = soft start length in ticks (0 = off). */
+  constructor(soft: number) {
+    this.soft = soft;
+  }
+
+  /** Adds a steering change (a repeat of the current steering changes nothing). Returns the time used. */
+  add(at: number, turn: number): number {
+    const t = Math.max(at, this.lastAt, this.baseT);
+    if (turn === this.lastTurn) return t;
+    this.list.push({ at: t, turn });
+    this.lastAt = t;
+    this.lastTurn = turn;
+    return t;
+  }
+
+  /** Total turning from the start up to tick time t, in full-turn ticks (signed). */
+  sum(t: number): number {
+    let sum = this.baseSum;
+    let cur = this.baseT;
+    let turn = this.baseTurn;
+    let start = this.baseStart;
+    for (const c of this.list) {
+      if (c.at > t) break;
+      if (turn !== 0) sum += turn * rampInt(cur - start, c.at - start, this.soft);
+      if (c.turn !== turn) {
+        turn = c.turn;
+        start = c.at;
+      }
+      cur = c.at;
+    }
+    if (turn !== 0 && t > cur) sum += turn * rampInt(cur - start, t - start, this.soft);
+    return sum;
+  }
+
+  /** Forget the details before tick time t (keeps the total). */
+  fold(t: number): void {
+    if (t <= this.baseT) return;
+    const sum = this.sum(t);
+    let turn = this.baseTurn;
+    let start = this.baseStart;
+    while (this.list.length && this.list[0].at <= t) {
+      const c = this.list.shift()!;
+      if (c.turn !== turn) {
+        turn = c.turn;
+        start = c.at;
+      }
+    }
+    this.baseT = t;
+    this.baseSum = sum;
+    this.baseTurn = turn;
+    this.baseStart = start;
+  }
+
+  /** Start from a known total (a phone joining mid-round). */
+  rebase(t: number, sum: number): void {
+    this.list = [];
+    this.baseT = this.lastAt = this.baseStart = t;
+    this.baseSum = sum;
+    this.baseTurn = this.lastTurn = 0;
+  }
+}
+
+/**
+ * Exact timing, own line on the phone: from the newest server state (tick n, with `applied`
+ * turning done so far) up to tick time `to`, doing what the server will do: each tick, turn
+ * by what the log says is still to do (catching up at most CATCH_UP times faster).
+ */
+export function predictExact(
+  x: number, y: number, a: number, applied: number, n: number, to: number,
+  sum: (t: number) => number, stepX10: number, turnPerTick: number,
+): number[] {
+  const pts: number[] = [];
+  for (let j = n; j < to; j++) {
+    const f = Math.min(1, to - j);
+    const want = sum(j + f) - applied;
+    const d = Math.max(-CATCH_UP * f, Math.min(CATCH_UP * f, want));
+    applied += d;
+    a += d * turnPerTick;
+    x += Math.cos(a) * stepX10 * f;
+    y += Math.sin(a) * stepX10 * f;
+    pts.push(x, y);
+  }
+  return pts;
+}
 
 /**
  * Own line on the phone. The newest server state left the server about half a ping ago,

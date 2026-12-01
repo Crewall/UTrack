@@ -5,10 +5,16 @@
 // an update is a bit late. Your own line is predicted further ahead by your ping,
 // using exactly when you pressed and released, so steering reacts instantly.
 // The server stays the judge: every update corrects the picture.
+//
+// Exact timing (a setting): every input carries the server tick (with fraction) it applies
+// from, a little ahead so it arrives in time. Phone and server then work out exactly the
+// same turning from the same timeline, so the prediction is right and nothing jumps.
+// The phone learns how much ahead is enough from the server's reports (slack).
 
 import type { ViewFactory } from '../types.ts';
 import {
-  ARENA, F_ALIVE, F_DRAW, INPUT_RESEND_MS, STRIDE, extrapolate, predictOwn, wrapPolylines,
+  ARENA, F_ALIVE, F_DRAW, INPUT_RESEND_MS, MAX_LATE_TICKS, STRIDE, SteerLog, extrapolate, predictExact, predictOwn,
+  rampInt, wrapPolylines,
   type TangleMsg, type TangleSnapshot,
 } from './shared.ts';
 
@@ -42,6 +48,12 @@ interface PState {
 const MAX_HOLD_FRAMES = 4;
 /** Network chart: how many seconds it shows. */
 const CHART_SECONDS = 10;
+/** Exact timing: aim for inputs to arrive this many ticks before they apply. */
+const TARGET_SLACK = 0.25;
+/** Exact timing: start this far ahead (ms), then adjust from the server's reports. */
+const START_LEAD_MS = 90;
+/** Exact timing: corrections fade out with this time constant (ms) instead of jumping. */
+const SMOOTH_MS = 50;
 
 export const tangleView: ViewFactory = (ctx, raw) => {
   const snap = raw as TangleSnapshot;
@@ -50,6 +62,8 @@ export const tangleView: ViewFactory = (ctx, raw) => {
   const stepX10 = (cfg.speed / cfg.tickHz) * 10;
   const turnPerTick = cfg.turnRate / cfg.tickHz;
   const widthX10 = cfg.width * 10;
+  const exact = cfg.exact === true;
+  const softTicks = (cfg.softMs ?? 0) / tickMs;
   const names = new Map(ctx.players.map((p) => [p.id, p.name]));
   let stage = snap.stage;
   let countdownEnd = performance.now() + snap.countdownLeftMs;
@@ -86,7 +100,31 @@ export const tangleView: ViewFactory = (ctx, raw) => {
   /** For the chart: time between updates, ping samples, own presses. */
   const gaps: { t: number; ms: number }[] = [];
   const pings: { t: number; ms: number }[] = [];
-  const presses: number[] = [];
+  /** Own presses: start and end (null while held), and the length of the last one. */
+  const presses: { t: number; end: number | null }[] = [];
+  let lastPressMs: number | null = null;
+  /** Ping of the messages that started or ended a press (are presses held up?). */
+  const pressPings: { t: number; ms: number }[] = [];
+  const changeSeqs = new Set<number>();
+
+  // ---- exact timing state -----------------------------------------------------
+  const log = new SteerLog(softTicks);
+  /** Server tick clock: tick(now) ≈ now / tickMs + clockOff (from the updates' arrival). */
+  let clockOff: number | null = null;
+  /** How far ahead inputs are scheduled, in ticks. */
+  let lead = START_LEAD_MS / tickMs;
+  const leadAt = new Map<number, number>();
+  const wants: { t: number; v: number }[] = [];
+  let lastStamp = 0;
+  let lateInputs = 0;
+  /** Newest tick number and own turning done so far (from the server). */
+  let lastN = snap.tick;
+  let applied = 0;
+  let needBase = snap.stage === 'play';
+  /** Visual correction still being faded out (x10 units). */
+  let offX = 0;
+  let offY = 0;
+  let offAt = 0;
 
   // ---- DOM ------------------------------------------------------------------
   const el = document.createElement('div');
@@ -95,7 +133,7 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     <div class="tg-arena"><canvas></canvas><div class="tg-over"></div>
       ${cfg.netStats ? '<div class="tg-net"></div>' : ''}
       ${ctx.me ? '<div class="tg-hint"><span>◀ hold</span><span>hold ▶</span></div>' : ''}</div>
-    ${cfg.netStats ? '<canvas class="tg-chart"></canvas><div class="tg-legend"><i class="gap"></i>time between updates (<b>red</b> = late) <i class="ping"></i>ping <i class="press"></i>your presses</div>' : ''}
+    ${cfg.netStats ? '<canvas class="tg-chart"></canvas><div class="tg-legend"><span><i class="gap"></i>time between updates (<b>red</b> = late)</span> <span><i class="ping"></i>ping</span> <span><i class="press"></i>your presses</span> <span><i class="pp"></i>ping of presses</span></div>' : ''}
     <ul class="tg-score"></ul>`;
   ctx.root.appendChild(el);
   const arena = el.querySelector<HTMLElement>('.tg-arena')!;
@@ -163,7 +201,9 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     over.innerHTML = text;
     over.hidden = !text;
     if (net) {
-      net.textContent = `${rtt === null ? 'ping –' : `ping ${Math.round(rtt)} ms`} · late updates ${lateTicks} · worst gap ${Math.round(worstGap)} ms`;
+      const press = lastPressMs === null ? '' : ` · last press ${Math.round(lastPressMs)} ms`;
+      const ex = exact ? ` · late inputs ${lateInputs} · ahead ${Math.round(lead * tickMs)} ms` : '';
+      net.textContent = `${rtt === null ? 'ping –' : `ping ${Math.round(rtt)} ms`} · late updates ${lateTicks} · worst gap ${Math.round(worstGap)} ms${press}${ex}`;
     }
   }
 
@@ -176,13 +216,23 @@ export const tangleView: ViewFactory = (ctx, raw) => {
   const history: { t: number; turn: -1 | 0 | 1 }[] = [{ t: 0, turn: 0 }];
   const pointers = new Map<number, 'l' | 'r'>();
 
+  /** Timing by arrival: the steering (with soft start) the phone had at phone time t. */
   function turnAt(t: number): number {
-    let v = history[0].turn;
-    for (const h of history) {
-      if (h.t > t) break;
-      v = h.turn;
+    let h = history[0];
+    for (const x of history) {
+      if (x.t > t) break;
+      h = x;
     }
-    return v;
+    if (h.turn === 0 || softTicks <= 0) return h.turn;
+    const u = (t - h.t) / tickMs;
+    return h.turn * rampInt(u, u + 1, softTicks);
+  }
+
+  /** Exact timing: the server tick (with fraction) an input sent now should apply from. */
+  function stamp(now: number): number {
+    if (clockOff === null) return lastStamp;
+    lastStamp = Math.max(lastStamp, now / tickMs + clockOff + lead);
+    return lastStamp;
   }
 
   function send(): void {
@@ -190,7 +240,12 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     const now = performance.now();
     seq++;
     sentAt.set(seq, now);
-    ctx.send({ turn, seq });
+    if (!exact) return ctx.send({ turn, seq });
+    const at = stamp(now);
+    log.add(at, turn);
+    if (clockOff !== null) leadAt.set(seq, at - (now / tickMs + clockOff));
+    if (leadAt.size > 200) leadAt.delete(leadAt.keys().next().value!);
+    ctx.send({ turn, seq, at });
   }
 
   function updateTurn(): void {
@@ -201,9 +256,17 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     turn = next;
     const now = performance.now();
     history.push({ t: now, turn });
-    presses.push(now);
+    const open = presses.at(-1);
+    if (open && open.end === null) {
+      open.end = now;
+      lastPressMs = now - open.t;
+    }
+    if (turn !== 0) presses.push({ t: now, end: null });
     while (history.length > 2 && history[1].t < now - 2000) history.shift();
+    const before = ownHead(now);
     send();
+    changeSeqs.add(seq);
+    absorb(before, now);
   }
 
   // Resending keeps the phone's Wi-Fi from dozing off (that caused the stall on each new press).
@@ -244,9 +307,53 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     if (stage !== 'play' || !p.alive) return [];
     const sinceTick = Math.min(now - lastTickAt, MAX_COAST_MS);
     if (p !== mine) return extrapolate(p.x, p.y, p.a, p.turn, stepX10, sinceTick / tickMs);
+    if (exact) return exactPath(p, now, true);
     // Own line: shown where the server will have it when what we send now arrives.
     const lead = Math.min(rtt ?? 0, MAX_LEAD_MS);
     return predictOwn(p.x, p.y, p.a, turnAt, lastTickAt, lastTickAt + sinceTick, lead, tickMs, stepX10, turnPerTick);
+  }
+
+  /**
+   * Exact timing, own line: from the newest server state to the tick an input sent now applies
+   * from, turning exactly as the server will. `smooth` adds the fading correction.
+   */
+  function exactPath(p: PState, now: number, smooth: boolean): number[] {
+    if (clockOff === null) return [];
+    const coast = Math.min(now - lastTickAt, MAX_COAST_MS) / tickMs;
+    const to = Math.min(now / tickMs + clockOff + lead, lastN + coast + lead + 1);
+    const pts = predictExact(p.x, p.y, p.a, applied, lastN, to, (t) => log.sum(t), stepX10, turnPerTick);
+    if (!smooth || !pts.length) return pts;
+    const fade = Math.exp(-(now - offAt) / SMOOTH_MS);
+    offX *= fade;
+    offY *= fade;
+    offAt = now;
+    if (Math.abs(offX) + Math.abs(offY) < 0.5) return pts;
+    // Full correction at the head, none where the line leaves the drawn trail.
+    const n = pts.length / 2;
+    for (let i = 0; i < n; i++) {
+      pts[2 * i] += (offX * (i + 1)) / n;
+      pts[2 * i + 1] += (offY * (i + 1)) / n;
+    }
+    return pts;
+  }
+
+  /** Exact timing: where the own head is (without the fading correction), or null. */
+  function ownHead(now: number): [number, number] | null {
+    if (!exact || !mine || !mine.alive || stage !== 'play') return null;
+    const pts = exactPath(mine, now, false);
+    return pts.length ? [pts[pts.length - 2], pts[pts.length - 1]] : null;
+  }
+
+  /** Something changed the prediction: fade the difference out instead of jumping. */
+  function absorb(before: [number, number] | null, now: number): void {
+    const after = ownHead(now);
+    if (!before || !after) return;
+    const fade = Math.exp(-(now - offAt) / SMOOTH_MS);
+    offX = offX * fade + before[0] - after[0];
+    offY = offY * fade + before[1] - after[1];
+    offAt = now;
+    // A border jump or a big surprise: just show it.
+    if (Math.hypot(offX, offY) > stepX10 * 8) offX = offY = 0;
   }
 
   function drawChart(now: number): void {
@@ -263,12 +370,14 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     const from = now - CHART_SECONDS * 1000;
     while (gaps.length && gaps[0].t < from) gaps.shift();
     while (pings.length && pings[0].t < from) pings.shift();
-    while (presses.length && presses[0] < from) presses.shift();
-    const top = Math.max(150, ...gaps.map((x) => x.ms), ...pings.map((x) => x.ms));
+    while (presses.length && (presses[0].end ?? now) < from) presses.shift();
+    while (pressPings.length && pressPings[0].t < from) pressPings.shift();
+    const top = Math.max(150, ...gaps.map((x) => x.ms), ...pings.map((x) => x.ms), ...pressPings.map((x) => x.ms));
     const X = (t: number) => ((t - from) / (CHART_SECONDS * 1000)) * w;
     const Y = (ms: number) => h - (ms / top) * (h - 2);
-    c.fillStyle = 'rgba(31,162,255,.55)';
-    for (const t of presses) c.fillRect(X(t), 0, 2, h);
+    // Presses as bands from press to release (their width is how long you held).
+    c.fillStyle = 'rgba(31,162,255,.35)';
+    for (const p of presses) c.fillRect(X(p.t), 0, Math.max(2, X(p.end ?? now) - X(p.t)), h);
     for (const x of gaps) {
       c.fillStyle = x.ms > tickMs * 2.5 ? '#ef5f5f' : '#6b7076';
       c.fillRect(X(x.t), Y(x.ms), 2, h - Y(x.ms));
@@ -278,6 +387,13 @@ export const tangleView: ViewFactory = (ctx, raw) => {
     c.beginPath();
     pings.forEach((x, i) => (i ? c.lineTo(X(x.t), Y(x.ms)) : c.moveTo(X(x.t), Y(x.ms))));
     c.stroke();
+    // Ping of the press and release messages themselves.
+    c.fillStyle = '#f72585';
+    for (const x of pressPings) {
+      c.beginPath();
+      c.arc(X(x.t), Y(x.ms), 3, 0, Math.PI * 2);
+      c.fill();
+    }
     c.fillStyle = '#9aa0a6';
     c.font = '10px system-ui, sans-serif';
     c.fillText(`${Math.round(top)} ms`, 2, 10);
@@ -355,6 +471,13 @@ export const tangleView: ViewFactory = (ctx, raw) => {
 
   function onTick(m: Extract<TangleMsg, { t: 'tk' }>): void {
     const now = performance.now();
+    const before = ownHead(now);
+    if (exact) {
+      // Server tick clock: the update that arrived quickest tells it best; drift slowly otherwise.
+      const o = m.n - now / tickMs;
+      if (clockOff === null || o > clockOff) clockOff = o;
+      else clockOff -= Math.min(clockOff - o, 0.002);
+    }
     if (stage === 'play') {
       const gap = now - lastTickAt;
       if (gap > tickMs * 2.5) lateTicks++;
@@ -404,12 +527,43 @@ export const tangleView: ViewFactory = (ctx, raw) => {
             rtt = rtt === null ? sample : rtt * 0.8 + sample * 0.2;
             pings.push({ t: now, ms: sample });
           }
-          for (const s of sentAt.keys()) if (s <= ack) sentAt.delete(s);
+          for (const [s, t] of sentAt) {
+            if (s > ack) continue;
+            if (changeSeqs.delete(s)) pressPings.push({ t: now, ms: Math.max(0, now - t - tickMs / 2) });
+            sentAt.delete(s);
+          }
           lastAck = ack;
         }
+        applied = m.s[o + 5] / 1000;
       }
     });
+    lastN = m.n;
+    if (exact && needBase) {
+      // Joined mid-round: start the own timeline from what the server has done so far.
+      needBase = false;
+      log.rebase(m.n, applied);
+      lastStamp = m.n;
+    }
+    if (exact) log.fold(m.n - MAX_LATE_TICKS - 2);
     lastTickAt = now;
+    absorb(before, now);
+  }
+
+  /** Exact timing: the server says how much time an input had to spare; adjust how far ahead. */
+  function onSlack(m: Extract<TangleMsg, { t: 'sl' }>): void {
+    const now = performance.now();
+    lateInputs = m.late;
+    const used = leadAt.get(m.seq);
+    if (used === undefined) return;
+    // The lead that would have given that input exactly the target slack.
+    wants.push({ t: now, v: used - m.slack + TARGET_SLACK });
+    while (wants.length && wants[0].t < now - 2000) wants.shift();
+    const top = Math.max(...wants.map((w) => w.v));
+    const before = ownHead(now);
+    // Up quickly (inputs are late), down slowly (less delay for the others).
+    lead = top > lead ? Math.min(top, lead + 0.35) : Math.max(top, lead - 0.05);
+    lead = Math.max(0.3, Math.min(MAX_LEAD_MS / tickMs, lead));
+    absorb(before, now);
   }
 
   return {
@@ -420,6 +574,11 @@ export const tangleView: ViewFactory = (ctx, raw) => {
           stage = 'play';
           countdownEnd = performance.now();
           lastTickAt = performance.now();
+          // The server's tick 0 is now.
+          if (exact) clockOff = -performance.now() / tickMs;
+          break;
+        case 'sl':
+          onSlack(m);
           break;
         case 'tk':
           onTick(m);

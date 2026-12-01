@@ -396,8 +396,10 @@ button.exit { border-color: var(--bad); color: var(--bad); font-weight: 600; pad
 .tg-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 3px 0 10px; vertical-align: -1px; }
 .tg-legend i.gap { background: #6b7076; }
 .tg-legend i.ping { background: #e5b53a; height: 3px; vertical-align: 2px; }
-.tg-legend i.press { background: rgba(31,162,255,.7); width: 3px; }
+.tg-legend i.press { background: rgba(31,162,255,.45); width: 8px; }
+.tg-legend i.pp { background: #f72585; width: 7px; height: 7px; border-radius: 50%; vertical-align: 0; }
 .tg-legend b { color: #ef5f5f; font-weight: 600; }
+.tg-legend span { white-space: nowrap; }
 .sk-pins li small { display: none; }
 /* Out-of-the-way note at the top (over the title, never over the game; taps go through). */
 .blip {

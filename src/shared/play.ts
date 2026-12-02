@@ -82,6 +82,8 @@ export type PlayC2S =
   | { t: 'end' }
   | { t: 'input'; data: unknown }
   | { t: 'settings'; values: unknown }
+  /** Emergency button: tell the others, then leave (quick games) or step out (long games). */
+  | { t: 'emergency' }
   | { t: 'caps'; caps: SenseCaps }
   | { t: 'senseResult'; id: string; ok: boolean; heard: boolean; peakDb: number }
   /** The Android app read another phone's NFC token. */
@@ -106,6 +108,8 @@ export type PlayS2C =
   | { t: 'game'; data: unknown }
   | { t: 'sense'; op: 'listen' | 'emit'; id: string; freq: number; ms: number }
   | { t: 'notice'; level: NoticeLevel; text: string }
+  /** Short note shown for 3 s out of the way (e.g. someone used the emergency button). */
+  | { t: 'blip'; text: string }
   | { t: 'admin'; state: AdminView }
   | { t: 'saved' };
 

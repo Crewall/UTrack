@@ -305,6 +305,14 @@ export class Session {
     };
   }
 
+  /** Someone pressed the emergency button: tell the others; quick games are left, long ones stepped out of. */
+  emergency(user: User): void {
+    if (!this.members.has(user.id)) return;
+    const text = `${user.name} ${this.game.meta.long ? 'stepped out' : 'left'} (emergency)`;
+    for (const m of this.members.values()) if (m.user !== user) m.user.send({ t: 'blip', text });
+    if (!this.game.meta.long) this.leave(user);
+  }
+
   /** NFC tap between two phones of this session (Android app). */
   nfc(reader: User, tapped: User): void {
     if (this.phase !== 'playing' || !this.inRound(reader.id) || !this.members.has(tapped.id)) return;

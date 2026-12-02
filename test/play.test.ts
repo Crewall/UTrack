@@ -120,7 +120,7 @@ async function client(name: string, caps?: SenseCaps): Promise<Client> {
 const key = (c: Client) => srv.usage.userKey(c.id);
 
 before(async () => {
-  srv = await startServer({ port: 0, resultsDir: null, dataDir: null, discoveryPort: null, httpsPort: 0, games: [tapGame, crashGame, soundcheck] });
+  srv = await startServer({ port: 0, resultsDir: null, dataDir: null, discoveryPort: null, httpsPort: 0, games: [tapGame, crashGame, soundcheck, { ...tapGame, meta: { ...tapGame.meta, id: 'longtap', long: true } }] });
 });
 beforeEach(async () => {
   srv.rules.set({ ...DEFAULT_RULES, windowMode: 'off', limitMode: 'soft' });
@@ -358,4 +358,26 @@ test('optional HTTPS serves the same app and live connection (self-made certific
   const first = await new Promise<string>((r) => ws.once('message', (d) => r(d.toString())));
   assert.equal(JSON.parse(first).t, 'welcome');
   ws.close();
+});
+
+test('emergency button: the others get a short note; quick games are left, long games only stepped out of', async () => {
+  const anna = await client('Anna');
+  const bob = await client('Bob');
+  const quick = await newSession(anna);
+  bob.send({ t: 'join', code: quick, as: 'player' });
+  await anna.session((s) => s.members.length === 2);
+  anna.send({ t: 'emergency' });
+  const note = await bob.next<Extract<PlayS2C, { t: 'blip' }>>((m) => m.t === 'blip');
+  assert.equal(note.text, 'Anna left (emergency)');
+  await bob.session((s) => s.members.length === 1);
+  assert.ok(!anna.msgs.some((m) => m.t === 'blip'), 'no note to yourself');
+
+  const long = await newSession(bob, 'longtap');
+  anna.send({ t: 'join', code: long, as: 'player' });
+  await bob.session((s) => s.code === long && s.members.length === 2);
+  anna.send({ t: 'emergency' });
+  const note2 = await bob.next<Extract<PlayS2C, { t: 'blip' }>>((m) => m.t === 'blip');
+  assert.equal(note2.text, 'Anna stepped out (emergency)');
+  await new Promise((r) => setTimeout(r, 200));
+  assert.ok(srv.play.sessions.get(long)!.isMember(anna.id), 'still in the long game');
 });

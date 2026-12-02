@@ -1,6 +1,7 @@
 import type { GameContext, GameRound, GameServer } from '../types.ts';
 import {
-  ARENA, COLORS, COUNTDOWN_MS, F_ALIVE, F_DRAW, MAX_PLAYERS, OVER_MS, SETTINGS, configFrom, insideField, wrapPoint,
+  ARENA, CATCH_UP, COLORS, COUNTDOWN_MS, F_ALIVE, F_DRAW, MAX_AHEAD_TICKS, MAX_LATE_TICKS, MAX_PLAYERS, OVER_MS,
+  SETTINGS, SteerLog, configFrom, insideField, rampInt, wrapPoint,
   type TangleInput, type TangleMsg, type TangleSnapshot,
 } from './shared.ts';
 
@@ -15,6 +16,14 @@ export interface Snake {
   y: number;
   a: number;
   turn: -1 | 0 | 1;
+  /** Tick at which the current steering started (soft start, timing by arrival). */
+  since: number;
+  /** Exact timing: the steering timeline, turning done so far, inputs that came too late. */
+  log: SteerLog | null;
+  applied: number;
+  late: number;
+  /** Exact timing: the input with the least time to spare since the last report. */
+  worst: { seq: number; slack: number } | null;
   /** Highest input sequence number received (lets the phone measure its ping). */
   ack: number;
   alive: boolean;
@@ -45,6 +54,11 @@ export class TangleRound implements GameRound {
   private readonly SELF_GRACE: number;
   private readonly gapTicks: number;
   private readonly gapEveryTicks: number;
+  /** Soft start length in ticks (0 = off). */
+  private readonly softTicks: number;
+  private readonly tickMs: number;
+  /** When the last tick ran (exact timing measures how early inputs arrive). */
+  private lastStepAt = 0;
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
@@ -56,6 +70,8 @@ export class TangleRound implements GameRound {
     this.SELF_GRACE = Math.ceil((c.width + 2 * CELL * Math.SQRT2) / this.STEP) + 1;
     this.gapTicks = Math.max(1, Math.round(c.gapSize / this.STEP));
     this.gapEveryTicks = Math.max(2, Math.round(c.gapEverySec * c.tickHz));
+    this.tickMs = 1000 / c.tickHz;
+    this.softTicks = c.softMs / this.tickMs;
     this.startAt = ctx.now() + COUNTDOWN_MS;
     this.snakes = this.spawn();
     ctx.setTimeout(() => this.begin(), COUNTDOWN_MS);
@@ -83,7 +99,8 @@ export class TangleRound implements GameRound {
       // Face roughly towards the centre so nobody starts into a wall.
       const a = Math.atan2(ARENA / 2 - y, ARENA / 2 - x) + (rnd() - 0.5) * 1.6;
       placed.push({
-        id: p.id, idx, color: COLORS[idx % COLORS.length], x, y, a, turn: 0, ack: 0,
+        id: p.id, idx, color: COLORS[idx % COLORS.length], x, y, a, turn: 0, since: 0,
+        log: this.cfg.exact ? new SteerLog(this.softTicks) : null, applied: 0, late: 0, worst: null, ack: 0,
         alive: true, drawing: true, toggleIn: this.nextGapIn(), points: 0, trail: [[i10(x), i10(y)]],
       });
     });
@@ -98,7 +115,27 @@ export class TangleRound implements GameRound {
   private begin(): void {
     this.stage = 'play';
     this.ctx.broadcast({ t: 'go' } satisfies TangleMsg);
-    this.ctx.setInterval(() => this.step(), 1000 / this.cfg.tickHz);
+    this.lastStepAt = this.ctx.now();
+    if (!this.cfg.exact) {
+      this.ctx.setInterval(() => this.step(), 1000 / this.cfg.tickHz);
+      return;
+    }
+    // Exact timing needs a steady tick clock (the phones schedule their inputs on it):
+    // each tick is planned from the start time, so small timer delays don't add up.
+    const t0 = this.ctx.now();
+    let k = 0;
+    const next = () => {
+      if (this.stage !== 'play') return;
+      k++;
+      const at = t0 + k * this.tickMs;
+      this.ctx.setTimeout(() => {
+        // Far behind (the PC was busy): skip ahead instead of rushing ticks out.
+        if (this.ctx.now() - at > 3 * this.tickMs) k = Math.floor((this.ctx.now() - t0) / this.tickMs);
+        this.step();
+        next();
+      }, Math.max(0, at - this.ctx.now()));
+    };
+    next();
   }
 
   onInput(id: string, data: unknown): void {
@@ -109,22 +146,56 @@ export class TangleRound implements GameRound {
     const seq = typeof d.seq === 'number' ? d.seq : s.ack + 1;
     if (seq < s.ack) return;
     s.ack = seq;
-    if (d.turn === -1 || d.turn === 0 || d.turn === 1) s.turn = d.turn;
+    if (d.turn !== -1 && d.turn !== 0 && d.turn !== 1) return;
+    if (s.log) {
+      // Exact timing: the phone says from which tick (with fraction) this steering applies.
+      const nowTick = this.tick + Math.min(1, Math.max(0, (this.ctx.now() - this.lastStepAt) / this.tickMs));
+      let at = typeof d.at === 'number' && Number.isFinite(d.at) ? d.at : nowTick;
+      if (this.stage === 'play') {
+        const slack = at - nowTick;
+        if (!s.worst || slack < s.worst.slack) s.worst = { seq, slack };
+        // Ticks up to this.tick have run already: steering from earlier is late.
+        if (at < this.tick) s.late++;
+      }
+      at = Math.min(Math.max(at, this.tick - MAX_LATE_TICKS), this.tick + MAX_AHEAD_TICKS);
+      s.log.add(at, d.turn);
+    }
+    if (d.turn !== s.turn) s.since = this.tick;
+    s.turn = d.turn;
   }
 
   onDisconnect(id: string): void {
     const s = this.snakes.find((x) => x.id === id);
-    if (s) s.turn = 0;
+    if (!s) return;
+    s.turn = 0;
+    s.since = this.tick;
+    s.log?.add(this.tick, 0);
+  }
+
+  /** How much this snake turns in the tick that just started (in full-turn ticks). */
+  private turnAmount(s: Snake): number {
+    if (!s.log) {
+      // By arrival: the steering received last, for the whole tick (soft start counts from its arrival).
+      if (s.turn === 0) return 0;
+      return s.turn * rampInt(this.tick - 1 - s.since, this.tick - s.since, this.softTicks);
+    }
+    // Exact: what the timeline says up to now, minus what was done (a late press is caught up).
+    const want = s.log.sum(this.tick) - s.applied;
+    const d = Math.max(-CATCH_UP, Math.min(CATCH_UP, want));
+    s.applied += d;
+    s.log.fold(this.tick - MAX_LATE_TICKS - 1);
+    return d;
   }
 
   /** One simulation tick. Public for tests. */
   step(): void {
     if (this.stage !== 'play') return;
     this.tick++;
+    this.lastStepAt = this.ctx.now();
     const moved: { s: Snake; cells: number[] }[] = [];
     for (const s of this.snakes) {
       if (!s.alive) continue;
-      s.a += s.turn * this.TURN;
+      s.a += this.turnAmount(s) * this.TURN;
       const ox = s.x;
       const oy = s.y;
       const dx = Math.cos(s.a) * this.STEP;
@@ -178,9 +249,21 @@ export class TangleRound implements GameRound {
 
     const st: number[] = [];
     for (const s of this.snakes) {
-      st.push(i10(s.x), i10(s.y), (s.alive ? F_ALIVE : 0) | (s.drawing ? F_DRAW : 0), Math.round(s.a * 1000), s.ack);
+      st.push(
+        i10(s.x), i10(s.y), (s.alive ? F_ALIVE : 0) | (s.drawing ? F_DRAW : 0), Math.round(s.a * 1000), s.ack,
+        Math.round(s.applied * 1000),
+      );
     }
     this.ctx.broadcast({ t: 'tk', n: this.tick, s: st } satisfies TangleMsg);
+    // Exact timing: every few ticks, tell each phone how much time its inputs had to spare.
+    if (this.cfg.exact && this.tick % 5 === 0) {
+      for (const s of this.snakes) {
+        if (!s.worst) continue;
+        const slack = Math.round(s.worst.slack * 1000) / 1000;
+        this.ctx.send(s.id, { t: 'sl', seq: s.worst.seq, slack, late: s.late } satisfies TangleMsg);
+        s.worst = null;
+      }
+    }
 
     const alive = this.snakes.filter((s) => s.alive).length;
     if (alive <= (this.snakes.length > 1 ? 1 : 0)) this.over();
@@ -254,6 +337,7 @@ export class TangleRound implements GameRound {
       cfg: {
         shape: this.cfg.shape, wrap: this.cfg.wrap, tickHz: this.cfg.tickHz, speed: this.cfg.speed,
         turnRate: this.cfg.turnRate, width: this.cfg.width, netStats: this.cfg.netStats,
+        exact: this.cfg.exact, softMs: this.cfg.softMs,
       },
       countdownLeftMs: Math.max(0, Math.round(this.startAt - this.ctx.now())),
       tick: this.tick,

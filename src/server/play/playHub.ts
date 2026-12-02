@@ -269,6 +269,9 @@ export class PlayHub {
       case 'input':
         this.current(user)?.input(user, msg.data);
         return;
+      case 'emergency':
+        this.current(user)?.emergency(user);
+        return;
       case 'settings':
         this.current(user)?.setSettings(user, msg.values);
         return;

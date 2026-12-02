@@ -45,9 +45,20 @@ After that, everything runs locally. The window shows the addresses, and the adm
 
 - **Game settings:** whoever creates a game sees its settings in the waiting room (they start as the admin's defaults)
   and can change them before each round. They apply to that game only.
-- **Tangle network stats** (game setting): phones show ping and late updates, plus a 10-second chart. The bars show the time
-  between updates (red = late), the yellow line the ping, and blue marks your own presses, so you can see whether delays
-  line up with presses.
+- **Tangle network stats** (game setting): phones show ping, late updates and how long your last press lasted, plus a
+  10-second chart. The bars show the time between updates (red = late), the yellow line the ping, blue bands your own
+  presses (their width is how long you held), and pink dots the ping of the press and release messages themselves,
+  so you can see whether presses get held up.
+- **Tangle steering timing** (game setting):
+  - *By arrival* (classic): your line turns when your press reaches the PC, in whole update steps. Wi-Fi delays change
+    how far a tap turns, and your line can hop sideways a little when you press.
+  - *Exact* (new): your phone tells the PC the moment you pressed, a little ahead of time. The PC turns your line at
+    exactly that moment, in fractions of an update, so a short tap turns a little and the phone's picture matches the
+    PC's. If a message comes too late anyway, the PC catches up the missing turn and the phone fades the difference
+    out. Network stats then also show *late inputs* and how far ahead the phone schedules (*ahead*).
+    The others see your turns that much later.
+- **Tangle soft start** (game setting, 0 = off): turning builds up over the first part of each press (starting at a
+  quarter of full speed), so quick taps make fine corrections while long holds turn almost as before.
 - **Big screen:** open the game link on a PC or TV browser and choose **Watch**.
 - **Dropped connection or locked screen:** the page reconnects by itself and puts you back into the running round.
 - **Joining late:** you watch the current round and play from the next one.
@@ -93,6 +104,7 @@ Every game has an **Emergency** button (top right; **Esc** on a PC). One tap and
 2. When you open the app, tap **Start**: the game moves to a new tab and your original tab loads the emergency
    page in the background, already loaded when you need it.
 3. **Emergency** closes the game tab, so the emergency page is in front instantly.
+   The others in that game see a short note at the top for 3 seconds ("Anna left (emergency)").
    - Quick games (Tangle, Reflex): you leave the game.
    - Long games (Moles): you only step out. Open the game link again to continue.
 
@@ -139,7 +151,8 @@ printed in the server window).
 - **Open games** can be ended from here.
 - **Phones open:** the address to share, with a copy button.
 - **Default game settings** for each game (the creator of a game can change them for that game):
-  - Tangle: speed, turning radius, line thickness, gap frequency and length, updates per second, network stats on the phones.
+  - Tangle: speed, turning radius, line thickness, gap frequency and length, updates per second, steering timing,
+    soft start, network stats on the phones.
   - Reflex: flashes per round, points per place, false-start penalty, waiting times, tap window.
   - Moles: spots, meeting point, timings.
 

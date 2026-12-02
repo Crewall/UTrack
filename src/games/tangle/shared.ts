@@ -26,19 +26,19 @@ export const SETTINGS: SettingDef[] = [
     options: [{ value: 'square', label: 'Square' }, { value: 'circle', label: 'Circle' }],
   },
   { key: 'wrap', label: 'Jump at the border (come back on the opposite side instead of crashing)', type: 'bool', default: false },
-  { key: 'speed', label: 'Speed (arena units per second; the arena is 1000 wide)', type: 'number', default: 110, min: 40, max: 300 },
+  { key: 'speed', label: 'Speed (arena units per second; the arena is 1000 wide)', type: 'number', default: 140, min: 40, max: 300 },
   { key: 'turnRadius', label: 'Turning radius (smaller = sharper turns)', type: 'number', default: 37, min: 12, max: 150 },
   { key: 'width', label: 'Line thickness', type: 'number', default: 7, min: 3, max: 20 },
-  { key: 'gapEverySec', label: 'A gap about every … seconds', type: 'number', default: 2.5, min: 0.5, max: 15, step: 0.5 },
-  { key: 'gapSize', label: 'Gap length (arena units)', type: 'number', default: 30, min: 10, max: 150 },
+  { key: 'gapEverySec', label: 'A gap about every … seconds', type: 'number', default: 2, min: 0.5, max: 15, step: 0.5 },
+  { key: 'gapSize', label: 'Gap length (arena units)', type: 'number', default: 50, min: 10, max: 150 },
   { key: 'tickHz', label: 'Updates per second (30 is safe; 60 if the network test said GOOD at 60 Hz)', type: 'number', default: 30, min: 15, max: 60 },
   {
-    key: 'timing', label: 'Steering timing', type: 'choice', default: 'arrival',
+    key: 'timing', label: 'Steering timing', type: 'choice', default: 'exact',
     options: [{ value: 'arrival', label: 'By arrival (classic)' }, { value: 'exact', label: 'Exact (new)' }],
     help: 'By arrival: lines turn when your press reaches the PC. Exact: at the moment you pressed, measured in fractions of an update, so Wi-Fi delays don\'t change your line.',
   },
-  { key: 'softStart', label: 'Soft start: turning builds up over the first … ms of a press (0 = off; finer taps)', type: 'number', default: 0, min: 0, max: 300, step: 10 },
-  { key: 'netStats', label: 'Show network stats on the phones (ping, late updates)', type: 'bool', default: false },
+  { key: 'softStart', label: 'Soft start: turning builds up over the first … ms of a press (0 = off; finer taps)', type: 'number', default: 60, min: 0, max: 300, step: 10 },
+  { key: 'netStats', label: 'Show network stats on the phones (ping, late updates)', type: 'bool', default: true },
 ];
 
 /** Values both sides need to simulate the same movement. */
@@ -58,21 +58,27 @@ export interface TangleConfig {
   softMs: number;
 }
 
-export function configFrom(s: Record<string, unknown>): TangleConfig & { gapEverySec: number; gapSize: number } {
-  const num = (k: string, d: number) => (typeof s[k] === 'number' && Number.isFinite(s[k]) ? (s[k] as number) : d);
-  const speed = num('speed', 110);
+export function configFrom(given: Record<string, unknown>): TangleConfig & { gapEverySec: number; gapSize: number } {
+  // Anything missing takes its default from SETTINGS (the one place defaults are set).
+  const s: Record<string, unknown> = {};
+  for (const d of SETTINGS) s[d.key] = d.key in given ? given[d.key] : d.default;
+  const num = (k: string) => {
+    const v = s[k];
+    return typeof v === 'number' && Number.isFinite(v) ? v : (SETTINGS.find((d) => d.key === k)!.default as number);
+  };
+  const speed = num('speed');
   return {
     shape: s.map === 'circle' ? 'circle' : 'square',
     wrap: s.wrap === true,
-    tickHz: num('tickHz', 30),
+    tickHz: num('tickHz'),
     speed,
-    turnRate: speed / num('turnRadius', 37),
-    width: num('width', 7),
+    turnRate: speed / num('turnRadius'),
+    width: num('width'),
     netStats: s.netStats === true,
     exact: s.timing === 'exact',
-    softMs: Math.max(0, num('softStart', 0)),
-    gapEverySec: num('gapEverySec', 2.5),
-    gapSize: num('gapSize', 30),
+    softMs: Math.max(0, num('softStart')),
+    gapEverySec: num('gapEverySec'),
+    gapSize: num('gapSize'),
   };
 }
 

@@ -72,7 +72,9 @@ Answers the question "is the network suitable?" with real numbers.
       late ones are caught up; phone prediction matches the server, corrections fade out) vs classic *by arrival*
 - [x] Soft start setting: turning builds up over the first ms of a press (finer taps)
 - [x] Network chart: press length bands, ping of press messages, late inputs and how far ahead inputs are scheduled
-- [ ] Compare *by arrival* and *exact* timing on real phones in the office; keep the better one as default
+- [x] Exact timing felt right in a first single-phone test: it is now the default (with a 60 ms soft start,
+      speed 140, a gap every 2 s of 50 units, network stats on)
+- [ ] Try exact timing with several players
 - [ ] Check in the office that the stall on each press is gone; then choose 30 or 60 updates per second
 - [ ] Later: big map with a camera that follows your own line (until near the border)
 

@@ -52,12 +52,12 @@ After that, everything runs locally. The window shows the addresses, and the adm
 - **Tangle steering timing** (game setting):
   - *By arrival* (classic): your line turns when your press reaches the PC, in whole update steps. Wi-Fi delays change
     how far a tap turns, and your line can hop sideways a little when you press.
-  - *Exact* (new): your phone tells the PC the moment you pressed, a little ahead of time. The PC turns your line at
+  - *Exact* (default): your phone tells the PC the moment you pressed, a little ahead of time. The PC turns your line at
     exactly that moment, in fractions of an update, so a short tap turns a little and the phone's picture matches the
     PC's. If a message comes too late anyway, the PC catches up the missing turn and the phone fades the difference
     out. Network stats then also show *late inputs* and how far ahead the phone schedules (*ahead*).
     The others see your turns that much later.
-- **Tangle soft start** (game setting, 0 = off): turning builds up over the first part of each press (starting at a
+- **Tangle soft start** (game setting in ms, default 60, 0 = off): turning builds up over the first part of each press (starting at a
   quarter of full speed), so quick taps make fine corrections while long holds turn almost as before.
 - **Big screen:** open the game link on a PC or TV browser and choose **Watch**.
 - **Dropped connection or locked screen:** the page reconnects by itself and puts you back into the running round.

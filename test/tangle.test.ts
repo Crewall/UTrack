@@ -8,8 +8,11 @@ import { fakeCtx } from './helpers/fakeCtx.ts';
 
 const two = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
 
+/** The tests were written for these values (the shipped defaults differ); a test can override them. */
+const BASE = { speed: 110, gapEverySec: 2.5, gapSize: 30, timing: 'arrival', softStart: 0, netStats: false };
+
 function setup(players = two, settings: Record<string, unknown> = {}) {
-  const f = fakeCtx(players, 7, settings as never);
+  const f = fakeCtx(players, 7, { ...BASE, ...settings } as never);
   const round = new TangleRound(f.ctx);
   return { f, round };
 }
@@ -190,6 +193,15 @@ test('phones split a path at the border the same way', async () => {
 });
 
 // ---- exact timing and soft start ------------------------------------------------
+
+test('defaults: exact timing, 60 ms soft start, speed 140, gaps every 2 s of 50, network stats on', async () => {
+  const { configFrom } = await import('../src/games/tangle/shared.ts');
+  const c = configFrom({});
+  assert.deepEqual(
+    [c.shape, c.wrap, c.speed, c.turnRate, c.width, c.gapEverySec, c.gapSize, c.tickHz, c.exact, c.softMs, c.netStats],
+    ['square', false, 140, 140 / 37, 7, 2, 50, 30, true, 60, true],
+  );
+});
 
 test('soft start: turning builds up, a long hold loses only half the build-up time', async () => {
   const { rampInt, SOFT_FLOOR } = await import('../src/games/tangle/shared.ts');
